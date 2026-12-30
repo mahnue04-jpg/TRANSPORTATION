@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -228,6 +228,55 @@ def download_director_artifact(
         ".srt": "application/x-subrip",
         ".json": "application/json",
         ".txt": "text/plain",
+    }.get(path.suffix.lower(), "application/octet-stream")
+    return FileResponse(path, media_type=media, filename=path.name)
+
+
+@router.post("/sessions/{session_id}/library")
+async def upload_director_library(
+    session_id: str,
+    file: UploadFile = File(...),
+    role: str = Form(default="product"),
+    authorized: str = Form(default="false"),
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_principal(user)
+    _require_enabled_flag()
+    data = await file.read()
+    accepted = str(authorized or "").strip().lower() in {"1", "true", "yes", "on"}
+    return _with_director(
+        lambda director: director.ingest_library(
+            user.user_id,
+            session_id,
+            data=data,
+            filename=file.filename or "asset.bin",
+            role=role,
+            authorized=accepted,
+        )
+    )
+
+
+@router.get("/sessions/{session_id}/library/{asset_id}")
+def download_director_library(
+    session_id: str,
+    asset_id: str,
+    user: UserContext = Depends(get_current_user_context),
+) -> FileResponse:
+    _require_principal(user)
+    _require_enabled_flag()
+    path = _with_director(lambda director: director.library_file(user.user_id, session_id, asset_id))
+    media = {
+        ".mp4": "video/mp4",
+        ".mov": "video/quicktime",
+        ".webm": "video/webm",
+        ".wav": "audio/wav",
+        ".mp3": "audio/mpeg",
+        ".m4a": "audio/mp4",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".json": "application/json",
     }.get(path.suffix.lower(), "application/octet-stream")
     return FileResponse(path, media_type=media, filename=path.name)
 

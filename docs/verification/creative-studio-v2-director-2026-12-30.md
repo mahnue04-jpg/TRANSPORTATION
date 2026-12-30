@@ -97,7 +97,7 @@ A07 ZIP members (full-duration package): `brand-brief.txt`, `caption/A01-harbor-
 
 | Suite | Result |
 |---|---|
-| `tests/test_nova_creative_director_v2.py` + `_http.py` + `_ui.py` + `_acceptance.py` + `_motion.py` | **48 passed** (this completion run) |
+| `tests/test_nova_creative_director_v2.py` + `_http.py` + `_ui.py` + `_acceptance.py` + `_motion.py` + `_av_corrections.py` + `_library.py` | **110 passed** (isolated media package) |
 | `node --test static/nova-creative/director-v2.test.cjs` | **3 passed** |
 | `tests/test_nova_finished_video_import.py` + `test_nova_creative_central_assignment.py` + `test_nova_creative_caption_fallback.py` | **15 passed** |
 | Human A/V review of puppet-keyframe + score quality | **NOT RUN** (automatic frame probes only) |
@@ -257,3 +257,29 @@ Stop if isolated sqlite would equal `DATABASE_URL`, if a protected title/id appe
 ### Quality honesty
 
 Technical acceptance (pytest, isolated HTTP contracts, encoder/audio/long-form unit tests) is **not** human A/V approval, not a final movie, and not a release. Illustrated puppet keyframes are not photoreal. Live AI stays BLOCKED. Previous eight fictional artifacts under `/tmp/amicor-director-v2-evidence-motion` were not regenerated unless a targeted regression required it.
+
+## 16. Isolated media library (this completion package)
+
+**Review candidate only. Do not merge or deploy. Release STOP ACTIVE. Flag default OFF. $0 incremental. A01/A06/A07 technical evidence was not regenerated.**
+
+Director V2 now has an owner-scoped isolated media adapter (`director_library.py`) that copies Studio ingest/ownership patterns onto isolated session storage. It never calls `get_service`, `Depends(get_db)`, or `SessionLocal`. Uploads live under `{isolated_media}/{owner}/{session}/library/`.
+
+| Gate | Result |
+|---|---|
+| Imported product still composited (Northwind kettle, original geometric still) | PASS (technical) — `render_mode=imported_still_composite`, `quality_class=user_imported` |
+| Draft Harbor / Northwind without import | PASS — labeled `draft_placeholder` / puppet-keyframe; not claimed as cinematic |
+| Professional mode without imported media | PASS — `MEDIA_REQUIRED` remedy, next action `assign_media` |
+| Assigned still then deleted | PASS — `MEDIA_UNUSABLE` with replacement guidance |
+| Owner/tenant library isolation | PASS — other principal 404s on session and library download |
+| Flag OFF library POST | PASS — `FEATURE_DISABLED` |
+| Unauthorized ingest | PASS — `RIGHTS_REQUIRED` |
+| Imported soundtrack | PASS (technical) — user-imported WAV, synthetic score skipped |
+| Magical Forest / Mahyen / Issa / Yeawon / 16 recordings | PASS — not referenced, not ingested |
+| Human commercial A/V review | **NOT TESTED** |
+| Owner visual acceptance | **NOT TESTED** |
+| Hosted / staging validation | **NOT TESTED** (no deploy) |
+| Full 30-minute customer-quality movie | **NOT TESTED** / pending — reuse A06 puppet-keyframe evidence; short imported chapters only at $0 |
+
+A/B rehearsal: the same Northwind commercial fixture with an imported kettle still vs the unlabeled-import draft. Technical difference is `user_imported` + kettle pixels in `imported-poster.png` vs `draft_placeholder` puppet keyframes. That is not human entertainment-quality approval.
+
+HTTP: `POST /api/nova/creative/director/v2/sessions/{id}/library` (multipart) and `GET .../library/{asset_id}`. UI: `#director-v2-library` strip with role, rights checkbox, and quality label. Cache-bust `director-v2-20261230i`.

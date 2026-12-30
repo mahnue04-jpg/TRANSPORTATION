@@ -793,12 +793,23 @@ def assemble_talking_clip(
     mood: str = "bright",
     genre: str = "cinematic",
     fps: int | None = None,
+    imported_still: Path | None = None,
+    imported_audio: Path | None = None,
+    imported_footage: Path | None = None,
+    skip_speech: bool = False,
+    quality_class: str = "draft_placeholder",
 ) -> dict[str, Any]:
     work.mkdir(parents=True, exist_ok=True)
     score = work / "score.wav"
-    write_score_wav(score, seconds=seconds, mood=mood, genre=genre)
+    if imported_audio is not None and imported_audio.is_file():
+        score = imported_audio
+        skip_speech = True
+    else:
+        write_score_wav(score, seconds=seconds, mood=mood, genre=genre)
     timed = timed_speech_cues(list(captions or []), list(dialogue or []), seconds)
-    speech = speak_timed_cues(timed, work / "speech.wav", seconds=seconds)
+    speech = {"ok": False}
+    if not skip_speech:
+        speech = speak_timed_cues(timed, work / "speech.wav", seconds=seconds)
     mixed = work / "mix.wav"
     padded = work / "program.wav"
     if speech.get("ok") and speech.get("path"):
@@ -806,6 +817,81 @@ def assemble_talking_clip(
         audio = fit_wav_duration(mixed, padded, seconds=seconds)
     else:
         audio = fit_wav_duration(score, padded, seconds=seconds)
+    if imported_footage is not None and not imported_footage.is_file():
+        from app.core.nova.creative_studio.director import DirectorError
+
+        raise DirectorError(
+            "MEDIA_UNUSABLE",
+            "The imported footage is missing or unreadable. Import a replacement, then start preview again.",
+            http_status=409,
+        )
+    if imported_still is not None and not imported_still.is_file():
+        from app.core.nova.creative_studio.director import DirectorError
+
+        raise DirectorError(
+            "MEDIA_UNUSABLE",
+            "The imported still is missing or unreadable. Import a replacement, then start preview again.",
+            http_status=409,
+        )
+    if imported_audio is not None and not imported_audio.is_file():
+        from app.core.nova.creative_studio.director import DirectorError
+
+        raise DirectorError(
+            "MEDIA_UNUSABLE",
+            "The imported audio is missing or unreadable. Import a replacement, then start preview again.",
+            http_status=409,
+        )
+    if imported_footage is not None and imported_footage.is_file():
+        from app.core.nova.creative_studio.director_library import encode_imported_footage
+
+        encoded = encode_imported_footage(
+            footage=imported_footage,
+            audio_path=audio,
+            output=output,
+            seconds=seconds,
+            width=width,
+            height=height,
+        )
+        encoded["narration"] = bool(speech.get("narration"))
+        encoded["narration_engine"] = speech.get("engine") or "imported_audio"
+        encoded["audio_mix"] = "imported_track" if imported_audio is not None else ("ducked_score_plus_speech" if speech.get("ok") else "original_score_only")
+        encoded["quality_class"] = "user_imported"
+        encoded["dialogue_lines"] = list(dialogue)
+        return encoded
+    if imported_still is not None and imported_still.is_file():
+        from app.core.nova.creative_studio.director_library import compose_imported_poster
+        from app.core.nova.creative_studio.director_media import encode_still_video
+
+        poster = work / "imported-poster.png"
+        compose_imported_poster(
+            poster,
+            width=width,
+            height=height,
+            title=title,
+            caption=(captions[0][2] if captions else title),
+            cta=cta,
+            product=imported_still,
+            palette=palette,
+        )
+        encoded = encode_still_video(
+            image_path=poster,
+            audio_path=audio,
+            output=output,
+            seconds=seconds,
+            width=width,
+            height=height,
+            fps=fps or 12,
+            replace=True,
+        )
+        encoded["narration"] = bool(speech.get("narration"))
+        encoded["narration_engine"] = speech.get("engine") or ("imported_audio" if imported_audio is not None else None)
+        encoded["audio_mix"] = "imported_track" if imported_audio is not None else ("ducked_score_plus_speech" if speech.get("ok") else "original_score_only")
+        encoded["quality_class"] = "user_imported"
+        encoded["render_mode"] = "imported_still_composite"
+        encoded["dialogue_lines"] = list(dialogue)
+        encoded["genuine_photoreal_motion"] = False
+        encoded["lip_sync"] = False
+        return encoded
     encoded = encode_motion_video(
         output=output,
         seconds=seconds,
@@ -824,4 +910,5 @@ def assemble_talking_clip(
     encoded["narration_engine"] = speech.get("engine")
     encoded["audio_mix"] = "ducked_score_plus_speech" if speech.get("ok") else "original_score_only"
     encoded["dialogue_lines"] = list(dialogue)
+    encoded["quality_class"] = quality_class
     return encoded

@@ -13,6 +13,7 @@ function element(id) {
     id: id,
     textContent: "",
     hidden: id === "director-v2-panel" || id === "director-v2-next" || id === "director-v2-retry" || id === "director-v2-download-help",
+    files: id === "director-v2-library-file" ? [] : undefined,
     disabled: false,
     value: "",
     innerHTML: "",
@@ -77,6 +78,9 @@ function loadDirector(fetchImpl) {
     "director-v2-retry", "director-v2-cancel", "director-v2-start", "director-v2-demo",
     "director-v2-form", "director-v2-mode", "director-v2-category-list", "director-v2-stages",
     "director-v2-artifacts", "active-project-label", "director-v2-speak",
+    "director-v2-library", "director-v2-library-form", "director-v2-library-file",
+    "director-v2-library-role", "director-v2-library-authorized", "director-v2-library-upload",
+    "director-v2-library-list", "director-v2-quality",
   ];
   ids.forEach(function (id) { nodes[id] = element(id); });
   const listeners = {};
@@ -115,6 +119,7 @@ function loadDirector(fetchImpl) {
       removeItem: function (key) { delete store[key]; },
     },
     fetch: fetchImpl,
+    FormData: function () { this.append = function () {}; },
     AbortController: function () {
       this.signal = { aborted: false };
       this.abort = function () { this.signal.aborted = true; };

@@ -1,0 +1,416 @@
+"""Isolated Director V2 media library.
+
+Copies Studio ingest/ownership patterns onto isolated session storage.
+Never calls get_service, SessionLocal, or shared Creative media roots.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageDraw
+
+from app.core.nova.creative_studio.director_isolated import isolated_media_root, isolated_session_root
+from app.core.nova.creative_studio.director_media import (
+    DirectorMediaError,
+    encode_still_video,
+    load_font,
+    probe_media,
+    sha256_file,
+)
+from app.core.nova.creative_studio.director_protect import assert_fixture_is_original, assert_not_protected
+from app.core.nova.creative_studio.models import new_id
+
+def _director_error(code: str, message: str, *, http_status: int = 400):
+    from app.core.nova.creative_studio.director import DirectorError
+
+    raise DirectorError(code, message, http_status=http_status)
+
+
+LIBRARY_ROLES = (
+    "product",
+    "presenter",
+    "background",
+    "character",
+    "footage",
+    "soundtrack",
+    "sfx",
+    "narration",
+    "character_rig",
+)
+
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+VIDEO_SUFFIXES = {".mp4", ".mov", ".webm"}
+AUDIO_SUFFIXES = {".wav", ".mp3", ".m4a"}
+RIG_SUFFIXES = {".json"}
+
+ROLE_SPEC: dict[str, dict[str, Any]] = {
+    "product": {"suffixes": IMAGE_SUFFIXES, "max_bytes": 15 * 1024 * 1024, "kind": "image"},
+    "presenter": {"suffixes": IMAGE_SUFFIXES, "max_bytes": 15 * 1024 * 1024, "kind": "image"},
+    "background": {"suffixes": IMAGE_SUFFIXES, "max_bytes": 15 * 1024 * 1024, "kind": "image"},
+    "character": {"suffixes": IMAGE_SUFFIXES, "max_bytes": 15 * 1024 * 1024, "kind": "image"},
+    "footage": {"suffixes": VIDEO_SUFFIXES, "max_bytes": 80 * 1024 * 1024, "kind": "video"},
+    "soundtrack": {"suffixes": AUDIO_SUFFIXES, "max_bytes": 12 * 1024 * 1024, "kind": "audio"},
+    "sfx": {"suffixes": AUDIO_SUFFIXES, "max_bytes": 12 * 1024 * 1024, "kind": "audio"},
+    "narration": {"suffixes": AUDIO_SUFFIXES, "max_bytes": 12 * 1024 * 1024, "kind": "audio"},
+    "character_rig": {"suffixes": RIG_SUFFIXES, "max_bytes": 1024 * 1024, "kind": "json"},
+}
+
+# Any one of these roles satisfies an imported-quality preview for the category.
+CATEGORY_ANY_ROLES: dict[str, tuple[str, ...]] = {
+    "social_media_video": ("product", "presenter", "footage"),
+    "business_commercial": ("product", "presenter", "footage"),
+    "childrens_story": ("character", "background", "product"),
+    "music_video": ("soundtrack", "footage", "product"),
+    "original_soundtrack": ("soundtrack", "narration"),
+    "movie": ("character", "background", "product", "footage"),
+    "business_production_package": ("product", "presenter", "footage"),
+    "image_production": ("product", "presenter", "character", "background"),
+}
+
+
+def library_dir(session: dict[str, Any]) -> Path:
+    owner = str(session.get("owner_id") or "owner")
+    session_id = str(session.get("id") or "session")
+    folder = isolated_media_root() / owner / session_id / "library"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _safe_name(filename: str) -> str:
+    raw = Path(str(filename or "asset")).name
+    cleaned = "".join(ch if ch.isalnum() or ch in {".", "-", "_"} else "_" for ch in raw)[:80]
+    return cleaned or "asset.bin"
+
+
+def _contained_path(path: Path, *, owner_id: str) -> Path:
+    try:
+        resolved = path.resolve()
+    except OSError as exc:
+        _director_error("NOT_FOUND", "Director library file not found", http_status=404)
+    media = isolated_media_root().resolve()
+    sessions = isolated_session_root().resolve()
+    if resolved.is_symlink() or path.is_symlink():
+        _director_error("SHARED_STORAGE_REFUSED", "Director library files cannot be symlinks.", http_status=403)
+    in_media = resolved.is_relative_to(media)
+    in_sessions = resolved.is_relative_to(sessions)
+    if str(owner_id) not in resolved.parts or not (in_media or in_sessions):
+        _director_error(
+            "SHARED_STORAGE_REFUSED",
+            "Director library files stay inside isolated synthetic storage.",
+            http_status=403,
+        )
+    if not resolved.is_file():
+        _director_error("NOT_FOUND", "Director library file not found", http_status=404)
+    return resolved
+
+
+def library_rows(session: dict[str, Any]) -> list[dict[str, Any]]:
+    return [dict(row) for row in session.get("library") or [] if isinstance(row, dict)]
+
+
+def assigned_asset(session: dict[str, Any], role: str) -> dict[str, Any] | None:
+    for row in reversed(library_rows(session)):
+        if str(row.get("role") or "") == role and (row.get("path") or row.get("id")):
+            return row
+    plan = session.get("plan") or {}
+    wanted = None
+    for item in plan.get("brand_assets") or []:
+        if isinstance(item, dict) and str(item.get("role") or "") == role:
+            wanted = str(item.get("asset_id") or "")
+    audio = plan.get("audio") or {}
+    if role in {"soundtrack", "sfx", "narration"} and audio.get(f"{role}_asset_id"):
+        wanted = str(audio.get(f"{role}_asset_id"))
+    if not wanted:
+        return None
+    for row in library_rows(session):
+        if str(row.get("id") or "") == wanted:
+            return row
+    return None
+
+
+def resolved_role_path(session: dict[str, Any], role: str) -> Path | None:
+    row = assigned_asset(session, role)
+    if not row or not row.get("path"):
+        return None
+    try:
+        path = _contained_path(Path(str(row["path"])), owner_id=str(session.get("owner_id") or ""))
+    except Exception as exc:
+        from app.core.nova.creative_studio.director import DirectorError as IsolatedDirectorError
+
+        if isinstance(exc, IsolatedDirectorError):
+            _director_error(
+                "MEDIA_UNUSABLE",
+                f"The {role} file is missing or unreadable. Import a replacement, then start preview again.",
+                http_status=409,
+            )
+        raise
+    return path
+
+
+def imported_bundle(session: dict[str, Any]) -> dict[str, Path]:
+    bundle: dict[str, Path] = {}
+    for role in LIBRARY_ROLES:
+        path = resolved_role_path(session, role)
+        if path is not None:
+            bundle[role] = path
+    return bundle
+
+
+def imported_quality_class(session: dict[str, Any]) -> str:
+    bundle = imported_bundle(session)
+    if any(role in bundle for role in ("product", "presenter", "character", "background", "footage", "soundtrack", "narration")):
+        return "user_imported"
+    return "draft_placeholder"
+
+
+def recommended_missing(session: dict[str, Any]) -> list[str]:
+    category = str(session.get("category") or "")
+    wanted = CATEGORY_ANY_ROLES.get(category) or ()
+    if not wanted:
+        return []
+    bundle = imported_bundle(session)
+    if any(role in bundle for role in wanted):
+        return []
+    labels = ", ".join(wanted)
+    return [f"original {labels} file (import one, or continue a labeled draft placeholder)"]
+
+
+def ingest_bytes(
+    session: dict[str, Any],
+    *,
+    data: bytes,
+    filename: str,
+    role: str,
+    authorized: bool,
+) -> dict[str, Any]:
+    chosen = str(role or "").strip().lower()
+    if chosen not in ROLE_SPEC:
+        _director_error("INVALID_ROLE", "Choose a library role such as product, presenter, soundtrack, or footage.")
+    if not authorized:
+        _director_error(
+            "RIGHTS_REQUIRED",
+            "Confirm this file is original or rights-cleared before importing it into Director.",
+            http_status=409,
+        )
+    spec = ROLE_SPEC[chosen]
+    name = _safe_name(filename)
+    suffix = Path(name).suffix.lower()
+    if suffix not in spec["suffixes"]:
+        _director_error(
+            "UNSUPPORTED_FORMAT",
+            f"{chosen} files must be one of: {', '.join(sorted(spec['suffixes']))}.",
+        )
+    if not data or len(data) > int(spec["max_bytes"]):
+        _director_error(
+            "MEDIA_TOO_LARGE",
+            f"{chosen} files must be between 1 byte and {int(spec['max_bytes']) // (1024 * 1024)} MB.",
+        )
+    assert_fixture_is_original(name, filename, session.get("title"), session.get("prompt"))
+    assert_not_protected(
+        project_id=session.get("studio_project_id"),
+        title=session.get("title"),
+        extra_text=f"{filename} {name} {session.get('prompt') or ''}",
+        operation="director_library_ingest",
+    )
+    if spec["kind"] == "image":
+        _verify_image(data)
+    elif spec["kind"] == "json":
+        try:
+            json.loads(data.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            _director_error("INVALID_RIG", "Character rig JSON could not be read.")
+    asset_id = new_id("clib")
+    dest = library_dir(session) / f"{asset_id}_{name}"
+    dest.write_bytes(data)
+    resolved = _contained_path(dest, owner_id=str(session.get("owner_id") or ""))
+    row = {
+        "id": asset_id,
+        "role": chosen,
+        "name": name,
+        "path": str(resolved),
+        "suffix": suffix,
+        "kind": spec["kind"],
+        "size_bytes": resolved.stat().st_size,
+        "sha256": sha256_file(resolved),
+        "authorized": True,
+        "quality_class": "user_imported",
+        "owner_id": session.get("owner_id"),
+        "session_id": session.get("id"),
+    }
+    existing = [item for item in library_rows(session) if str(item.get("role") or "") != chosen]
+    existing.append(row)
+    session["library"] = existing
+    _bind_plan(session, row)
+    return row
+
+
+def _bind_plan(session: dict[str, Any], row: dict[str, Any]) -> None:
+    plan = session.setdefault("plan", {})
+    role = str(row.get("role") or "")
+    assets = [item for item in (plan.get("brand_assets") or []) if not (isinstance(item, dict) and item.get("role") == role)]
+    assets.append({"asset_id": row["id"], "role": role, "name": row.get("name")})
+    plan["brand_assets"] = assets
+    if role in {"soundtrack", "sfx", "narration"}:
+        audio = plan.setdefault("audio", {})
+        audio[f"{role}_asset_id"] = row["id"]
+        if role == "soundtrack":
+            audio["soundtrack"] = "imported_original"
+
+
+def _verify_image(data: bytes) -> None:
+    from io import BytesIO
+
+    try:
+        image = Image.open(BytesIO(data))
+        image.load()
+    except Exception as exc:  # noqa: BLE001 — invalid customer bytes
+        _director_error("INVALID_IMAGE", "That image could not be opened. Use PNG, JPEG, or WebP.")
+    width, height = image.size
+    if width < 64 or height < 64:
+        _director_error("IMAGE_TOO_SMALL", "Imported stills must be at least 64×64 pixels.")
+
+
+def public_library(session: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = []
+    for row in library_rows(session):
+        public = {key: row.get(key) for key in ("id", "role", "name", "kind", "size_bytes", "quality_class", "authorized")}
+        public["download"] = f"/api/nova/creative/director/v2/sessions/{session['id']}/library/{row.get('id')}"
+        rows.append(public)
+    return rows
+
+
+def library_file(session: dict[str, Any], asset_id: str) -> Path:
+    wanted = str(asset_id or "").strip()
+    for row in library_rows(session):
+        if str(row.get("id") or "") == wanted:
+            return _contained_path(Path(str(row.get("path") or "")), owner_id=str(session.get("owner_id") or ""))
+    _director_error("NOT_FOUND", "Director library file not found", http_status=404)
+
+
+def write_fictional_product_still(path: Path, *, kind: str, title: str) -> Path:
+    """Original geometric product stills for isolated tests. Not Magical Forest art."""
+    assert_fixture_is_original(title, kind)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image = Image.new("RGB", (640, 640), (32, 40, 48))
+    draw = ImageDraw.Draw(image)
+    if kind == "lamp":
+        draw.rectangle((0, 420, 640, 640), fill=(48, 40, 32))
+        draw.ellipse((220, 80, 420, 280), fill=(252, 210, 96))
+        draw.rectangle((300, 250, 340, 480), fill=(120, 84, 48))
+        draw.rectangle((250, 470, 390, 520), fill=(88, 64, 40))
+    elif kind == "kettle":
+        draw.ellipse((160, 180, 480, 500), fill=(168, 176, 184))
+        draw.polygon(((480, 280), (580, 250), (560, 330), (480, 340)), fill=(140, 148, 156))
+        draw.rectangle((300, 120, 340, 190), fill=(120, 88, 56))
+        draw.ellipse((280, 90, 360, 140), fill=(120, 88, 56))
+    elif kind == "character":
+        draw.ellipse((220, 120, 420, 320), fill=(216, 140, 88))
+        draw.ellipse((250, 300, 390, 560), fill=(88, 140, 168))
+    else:
+        draw.rectangle((80, 80, 560, 560), fill=(120, 148, 96))
+        draw.rectangle((200, 200, 440, 520), fill=(88, 64, 48))
+    draw.text((24, 24), title[:40], fill=(250, 248, 242), font=load_font(22))
+    image.save(path, format="PNG")
+    return path
+
+
+def compose_imported_poster(
+    output: Path,
+    *,
+    width: int,
+    height: int,
+    title: str,
+    caption: str,
+    cta: str = "",
+    product: Path | None = None,
+    background: Path | None = None,
+    characters: list[Path] | None = None,
+    palette: tuple[tuple[int, int, int], tuple[int, int, int]] = ((24, 48, 72), (196, 140, 64)),
+) -> Path:
+    assert_fixture_is_original(title, caption, cta)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    canvas = Image.new("RGB", (width, height), palette[0])
+    draw = ImageDraw.Draw(canvas)
+    for y in range(height):
+        mix = y / max(1, height - 1)
+        color = tuple(int(palette[0][i] * (1 - mix) + palette[1][i] * mix) for i in range(3))
+        draw.line((0, y, width, y), fill=color)
+    if background and background.is_file():
+        bg = Image.open(background).convert("RGB")
+        bg.thumbnail((width, height), Image.Resampling.LANCZOS)
+        canvas.paste(bg, ((width - bg.size[0]) // 2, (height - bg.size[1]) // 2))
+    hero = product if product and product.is_file() else None
+    if hero is None:
+        for char in characters or []:
+            if char.is_file():
+                hero = char
+                break
+    if hero is not None:
+        still = Image.open(hero).convert("RGB")
+        box_w = int(width * 0.72)
+        box_h = int(height * 0.58)
+        still.thumbnail((box_w, box_h), Image.Resampling.LANCZOS)
+        canvas.paste(still, ((width - still.size[0]) // 2, int(height * 0.16)))
+    extras = [path for path in (characters or []) if path.is_file() and path != hero][:3]
+    for index, extra in enumerate(extras):
+        chip = Image.open(extra).convert("RGB")
+        chip.thumbnail((int(width * 0.18), int(height * 0.18)), Image.Resampling.LANCZOS)
+        canvas.paste(chip, (24 + index * (chip.size[0] + 12), int(height * 0.58)))
+    title_font = load_font(max(20, min(width, height) // 16))
+    cap_font = load_font(max(16, min(width, height) // 22))
+    bar_top = int(height * 0.76)
+    draw.rectangle((0, 0, width, int(height * 0.14)), fill=(16, 14, 12))
+    draw.rectangle((0, bar_top, width, height), fill=(16, 14, 12))
+    draw.text((24, 16), title[:48], fill=(250, 248, 242), font=title_font)
+    draw.text((24, bar_top + 10), caption[:90], fill=(250, 248, 242), font=cap_font)
+    if cta:
+        draw.text((24, bar_top + 10 + max(26, height // 22)), cta[:70], fill=(244, 213, 141), font=cap_font)
+    canvas.save(output, format="PNG")
+    return output
+
+
+def encode_imported_footage(
+    *,
+    footage: Path,
+    audio_path: Path | None,
+    output: Path,
+    seconds: float,
+    width: int,
+    height: int,
+) -> dict[str, Any]:
+    from app.core.nova.creative_studio.director_media import _ffmpeg
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg = _ffmpeg()
+    cmd = [ffmpeg, "-y", "-i", str(footage)]
+    if audio_path is not None:
+        cmd.extend(["-i", str(audio_path)])
+    vf = (
+        f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=12,format=yuv420p"
+    )
+    cmd.extend(["-t", f"{float(seconds):.3f}", "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+    if audio_path is not None:
+        cmd.extend(["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k", "-shortest"])
+    else:
+        cmd.extend(["-an"])
+    cmd.append(str(output))
+    result = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=max(90, int(seconds) + 60))
+    if result.returncode != 0 or not output.is_file():
+        raise DirectorMediaError("ENCODE_FAILED", (result.stderr or "ffmpeg footage encode failed")[-800:])
+    probe = probe_media(output)
+    probe.update(
+        {
+            "ok": True,
+            "render_mode": "imported_footage_composite",
+            "quality_class": "user_imported",
+            "genuine_photoreal_motion": False,
+            "lip_sync": False,
+            "paid_provider_charges": False,
+        }
+    )
+    return probe

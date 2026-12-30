@@ -279,6 +279,33 @@ def _artifact(kind: str, path: Path, extra: dict[str, Any] | None = None) -> dic
     return row
 
 
+def _clip_imported_kwargs(session: dict[str, Any]) -> dict[str, Any]:
+    from app.core.nova.creative_studio.director_library import imported_bundle, imported_quality_class
+
+    bundle = imported_bundle(session)
+    still = bundle.get("product") or bundle.get("presenter") or bundle.get("character") or bundle.get("background")
+    audio = bundle.get("soundtrack") or bundle.get("narration")
+    footage = bundle.get("footage")
+    category = str(session.get("category") or "")
+    skip_speech = bool(audio is not None and category in {"music_video", "original_soundtrack"})
+    kwargs: dict[str, Any] = {"quality_class": imported_quality_class(session), "skip_speech": skip_speech}
+    if still is not None:
+        kwargs["imported_still"] = still
+    if audio is not None:
+        kwargs["imported_audio"] = audio
+    if footage is not None:
+        kwargs["imported_footage"] = footage
+    return kwargs
+
+
+def _quality_note(session: dict[str, Any], draft_message: str, imported_message: str) -> str:
+    from app.core.nova.creative_studio.director_library import imported_quality_class
+
+    if imported_quality_class(session) == "user_imported":
+        return imported_message
+    return draft_message
+
+
 def _timed_captions(captions: list[str], seconds: float) -> list[tuple[float, float, str]]:
     if not captions:
         return [(0.0, seconds, "Original illustrated scene")]
@@ -313,12 +340,17 @@ def _render_social(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         cta=fx["cta"],
         mood="bright",
         genre="instrumental",
+        **_clip_imported_kwargs(session),
     )
     evidence = motion_probe_frames(video, [0.2, min(0.9, seconds - 0.05), max(0.3, seconds - 0.15)], work / "frames")
     artifacts = [_artifact("video", video, probe), _artifact("caption", srt)]
     return {
         "ok": True,
-        "message": "Local vertical social preview assembled with timed puppet-keyframe motion, captions, and fictional CTA. Not photoreal.",
+        "message": _quality_note(
+            session,
+            "Local vertical social preview assembled with timed puppet-keyframe motion, captions, and fictional CTA. Draft placeholder. Not photoreal.",
+            "Local vertical social preview composited from imported original still or footage, captions, and fictional CTA. User-imported media. Not cinematic photoreal.",
+        ),
         "acceptance_id": "A01",
         "artifacts": artifacts,
         "quality": {
@@ -327,7 +359,8 @@ def _render_social(work: Path, session: dict[str, Any]) -> dict[str, Any]:
             "aspect": f"{fx['width']}x{fx['height']}",
             "genuine_photoreal_motion": False,
             "lip_sync": False,
-            "render_mode": "illustrated_puppet_keyframes",
+            "render_mode": probe.get("render_mode") or "illustrated_puppet_keyframes",
+            "quality_class": probe.get("quality_class") or "draft_placeholder",
             "motion_probe": evidence,
         },
     }
@@ -359,6 +392,7 @@ def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
             cta=fx["cta"],
             mood="bright",
             genre="cinematic",
+            **_clip_imported_kwargs(session),
         )
         artifacts.append(_artifact("video", video, probe))
         if planned == fx["seconds_variants"][0]:
@@ -372,14 +406,19 @@ def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         artifacts.append(_artifact("caption", legacy))
     return {
         "ok": True,
-        "message": "Local 15/30/60 commercial variants assembled with moving puppet keyframes and shared brand cast. Not photoreal lip sync.",
+        "message": _quality_note(
+            session,
+            "Local 15/30/60 commercial variants assembled with moving puppet keyframes and shared brand cast. Draft placeholder. Not photoreal lip sync.",
+            "Local 15/30/60 commercial variants composited from imported original product or presenter stills. User-imported media. Not cinematic photoreal.",
+        ),
         "acceptance_id": "A02",
         "artifacts": artifacts,
         "quality": {
             "variants": list(fx["seconds_variants"]),
             "genuine_photoreal_motion": False,
             "lip_sync": False,
-            "render_mode": "illustrated_puppet_keyframes",
+            "render_mode": probe.get("render_mode") or "illustrated_puppet_keyframes",
+            "quality_class": probe.get("quality_class") or "draft_placeholder",
             "motion_probe": evidence,
         },
     }
@@ -409,18 +448,24 @@ def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         dialogue=list(fx["captions"]),
         mood="warm",
         genre="instrumental",
+        **_clip_imported_kwargs(session),
     )
     evidence = motion_probe_frames(video, [0.2, max(0.6, seconds / 2), max(0.8, seconds - 0.12)], work / "frames")
     return {
         "ok": True,
-        "message": "Original children's story preview assembled with expressive puppet cast, timed dialogue captions, and original score. Not photoreal animation.",
+        "message": _quality_note(
+            session,
+            "Original children's story preview assembled with expressive puppet cast, timed dialogue captions, and original score. Draft placeholder. Not photoreal animation.",
+            "Original children's story preview composited from imported character or background stills. User-imported media. Not Magical Forest. Not photoreal animation.",
+        ),
         "acceptance_id": "A03",
         "artifacts": [_artifact("video", video, probe), _artifact("caption", work / "A03-pip-paper-moon.srt")],
         "quality": {
             "duration_target": fx["seconds"],
             "genuine_photoreal_motion": False,
             "lip_sync": False,
-            "render_mode": "illustrated_puppet_keyframes",
+            "render_mode": probe.get("render_mode") or "illustrated_puppet_keyframes",
+            "quality_class": probe.get("quality_class") or "draft_placeholder",
             "motion_probe": evidence,
         },
     }
@@ -445,6 +490,7 @@ def _render_music_video(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         cta=fx["cta"],
         mood="bright",
         genre="hiphop",
+        **_clip_imported_kwargs(session),
     )
     rights = work / "A04-rights.json"
     rights.write_text(
@@ -462,13 +508,18 @@ def _render_music_video(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     )
     return {
         "ok": True,
-        "message": "Original music video preview assembled with timed puppet motion against an original score. Not a licensed catalog.",
+        "message": _quality_note(
+            session,
+            "Original music video preview assembled with timed puppet motion against an original score. Draft placeholder. Not a licensed catalog.",
+            "Music video preview muxed from an imported original authorized track. User-imported audio. Not a licensed catalog. Not cinematic photoreal.",
+        ),
         "acceptance_id": "A04",
         "artifacts": [_artifact("video", video, probe), _artifact("rights", rights)],
         "quality": {
             "genuine_photoreal_motion": False,
             "original_music": True,
-            "render_mode": "illustrated_puppet_keyframes",
+            "render_mode": probe.get("render_mode") or "illustrated_puppet_keyframes",
+            "quality_class": probe.get("quality_class") or "draft_placeholder",
             "motion_probe": motion_probe_frames(video, [0.2, max(0.6, seconds / 2), max(0.8, seconds - 0.12)], work / "frames"),
         },
     }
@@ -478,14 +529,30 @@ def _render_soundtrack(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     fx = _session_fixture("original_soundtrack", session)
     audio = work / "A05-copper-rail-platform.wav"
     seconds = _test_seconds(fx["seconds"])
-    info = write_score_wav(audio, seconds=seconds, mood=fx["mood"], genre=fx["genre"])
+    imported = _clip_imported_kwargs(session)
+    if imported.get("imported_audio"):
+        from app.core.nova.creative_studio.director_media import fit_wav_duration
+
+        info = {
+            "ok": True,
+            "output_wav": str(audio),
+            "duration_seconds": seconds,
+            "original_music_generated": False,
+            "imported_original_audio": True,
+            "sample_library_used": False,
+            "paid_provider_charges": False,
+        }
+        fit_wav_duration(imported["imported_audio"], audio, seconds=seconds)
+    else:
+        info = write_score_wav(audio, seconds=seconds, mood=fx["mood"], genre=fx["genre"])
     peak = wav_peak_ratio(audio)
     rights = work / "A05-rights.json"
     rights.write_text(
         json.dumps(
             {
                 "title": fx["title"],
-                "original_music_generated": True,
+                "original_music_generated": not bool(imported.get("imported_audio")),
+                "imported_original_audio": bool(imported.get("imported_audio")),
                 "sample_library_used": False,
                 "paid_provider_charges": False,
                 "peak_ratio": peak,
@@ -498,16 +565,25 @@ def _render_soundtrack(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     clipped = peak >= 0.99
     return {
         "ok": not clipped,
-        "message": "Original soundtrack WAV written and assigned to this isolated project.",
+        "message": _quality_note(
+            session,
+            "Original soundtrack WAV written and assigned to this isolated project. Local synthetic score. Not a licensed catalog.",
+            "Imported original authorized audio exported as WAV for this isolated project. User-imported track. Composition-quality generation is unavailable at $0 incremental.",
+        ),
         "acceptance_id": "A05",
         "artifacts": [_artifact("audio", audio, {**probe, **info, "peak_ratio": peak}), _artifact("rights", rights)],
-        "quality": {"clipping": clipped, "duration_target": fx["seconds"]},
+        "quality": {
+            "clipping": clipped,
+            "duration_target": fx["seconds"],
+            "quality_class": "user_imported" if imported.get("imported_audio") else "locally_rendered",
+        },
     }
 
 
 def _render_movie(work: Path, session: dict[str, Any], *, longform_seconds: float | None) -> dict[str, Any]:
     fx = _session_fixture("movie", session)
     seconds = float(longform_seconds if longform_seconds is not None else movie_preview_seconds())
+    imported = _clip_imported_kwargs(session)
     result = render_or_resume_longform(
         work / "movie",
         title=fx["title"],
@@ -517,13 +593,20 @@ def _render_movie(work: Path, session: dict[str, Any], *, longform_seconds: floa
         height=fx["height"],
         characters=fx["characters"],
         resume=True,
+        imported_still=imported.get("imported_still"),
+        imported_audio=imported.get("imported_audio"),
+        quality_class=imported.get("quality_class") or "draft_placeholder",
     )
     output = Path(result["output"]["path"])
     return {
         "ok": True,
         "message": (
             f"Segmented long-form join wrote {result['output']['duration_seconds']} seconds. "
-            "Illustrated puppet-keyframe chapters with original scores, not photoreal cinematic animation."
+            + (
+                "Chapters composited from imported original stills. User-imported media. Not a 30-minute customer-quality cinematic export."
+                if imported.get("imported_still")
+                else "Illustrated puppet-keyframe chapters with original scores, not photoreal cinematic animation. Full customer-quality 30-minute export remains pending."
+            )
         ),
         "acceptance_id": "A06",
         "planned_seconds": fx["seconds"],
@@ -534,6 +617,8 @@ def _render_movie(work: Path, session: dict[str, Any], *, longform_seconds: floa
             "genuine_photoreal_motion": False,
             "lip_sync": False,
             "render_mode": "segmented_puppet_keyframe_chapters",
+            "quality_class": imported.get("quality_class") or "draft_placeholder",
+            "full_length_customer_quality": False,
             "resume": result.get("resumed"),
         },
     }
@@ -555,35 +640,45 @@ def _render_images(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         marketing_png = work / f"{stem}-marketing-source.png"
         rights = work / f"{stem}-rights.json"
     brand = str(fx.get("brand") or "Willow & Pine Provisions")
-    draw_original_scene(
-        character,
-        width=1024,
-        height=1024,
-        palette=fx["palette_character"],
-        title=fx["character"]["name"],
-        subtitle="Original character artwork",
-        characters=[fx["character"]],
-        badge="PNG · 1:1",
-    )
-    draw_original_scene(
-        background,
-        width=1920,
-        height=1080,
-        palette=fx["palette_background"],
-        title=f"{brand} storefront",
-        subtitle="Original background",
-        badge="PNG · 16:9",
-    )
-    draw_original_scene(
-        marketing_png,
-        width=1080,
-        height=1350,
-        palette=fx["palette_marketing"],
-        title=brand,
-        subtitle="Fictional marketing still",
-        characters=[fx["character"]],
-        badge="JPEG · 4:5",
-    )
+    imported = _clip_imported_kwargs(session)
+    source_still = imported.get("imported_still")
+    work.mkdir(parents=True, exist_ok=True)
+    if source_still is not None:
+        from shutil import copyfile
+
+        copyfile(source_still, character)
+        copyfile(source_still, background)
+        copyfile(source_still, marketing_png)
+    else:
+        draw_original_scene(
+            character,
+            width=1024,
+            height=1024,
+            palette=fx["palette_character"],
+            title=fx["character"]["name"],
+            subtitle="Original character artwork",
+            characters=[fx["character"]],
+            badge="PNG · 1:1",
+        )
+        draw_original_scene(
+            background,
+            width=1920,
+            height=1080,
+            palette=fx["palette_background"],
+            title=f"{brand} storefront",
+            subtitle="Original background",
+            badge="PNG · 16:9",
+        )
+        draw_original_scene(
+            marketing_png,
+            width=1080,
+            height=1350,
+            palette=fx["palette_marketing"],
+            title=brand,
+            subtitle="Fictional marketing still",
+            characters=[fx["character"]],
+            badge="JPEG · 4:5",
+        )
     burn_caption(marketing_png, marketing, brand, cta=str(fx.get("cta") or "Fictional brand · not a live offer"))
     rights.write_text(
         json.dumps({"original_artwork": True, "likeness": False, "paid_provider_charges": False}, indent=2),
@@ -599,7 +694,11 @@ def _render_images(work: Path, session: dict[str, Any]) -> dict[str, Any]:
             _artifact("image", marketing, {"aspect": "4:5"}),
             _artifact("rights", rights),
         ],
-        "quality": {"original_illustrated": True, "ai_image_provider": False},
+        "quality": {
+            "original_illustrated": True,
+            "ai_image_provider": False,
+            "quality_class": "user_imported" if source_still is not None else "draft_placeholder",
+        },
     }
 
 

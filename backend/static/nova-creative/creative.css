@@ -695,6 +695,28 @@ body {background:var(--bg); font-family: "Segoe UI", system-ui, sans-serif;}
   gap: 8px;
   margin: 8px 0 0;
 }
+.director-v2-library {
+  margin: 8px 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--border, #3a3a3a);
+}
+.director-v2-library-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+  margin: 8px 0;
+}
+.director-v2-library-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+.director-v2-library-auth {
+  flex-direction: row;
+  align-items: center;
+}
 .director-v2-form textarea:focus,
 .director-v2-panel button:focus-visible,
 .director-v2-panel select:focus-visible {

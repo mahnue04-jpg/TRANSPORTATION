@@ -209,6 +209,15 @@ def test_director_router_never_imports_shared_studio_session():
     assert "from app.db.session" not in source
     assert "isolated_director" in source
 
+    from app.core.nova.creative_studio import director_library as library_mod
+
+    library_source = inspect.getsource(library_mod)
+    assert "from app.core.nova.creative_studio.service import get_service" not in library_source
+    assert "from app.db.session import get_db" not in library_source
+    assert "Depends(get_db)" not in library_source
+    assert "store.SessionLocal" not in library_source
+    assert "from app.db.session" not in library_source
+
 
 def test_shared_service_never_used_even_if_poisoned(isolated_root, monkeypatch):
     monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
@@ -425,3 +434,47 @@ def test_protected_session_get_returns_403_not_500(isolated_root, monkeypatch):
     response = owner.get(f"/api/nova/creative/director/v2/sessions/{session_id}")
     assert response.status_code == 403, response.text
     assert response.json()["detail"]["code"] == "PROTECTED_PROJECT"
+
+
+def test_library_upload_is_owner_scoped_and_skips_shared_db(isolated_root, monkeypatch, tmp_path):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
+    from app.core.nova.creative_studio.director_library import write_fictional_product_still
+
+    kettle = tmp_path / "kettle.png"
+    write_fictional_product_still(kettle, kind="kettle", title="Northwind Kettle")
+    owner = _client("owner-a", "org-a")
+    other = _client("owner-b", "org-b")
+    created = owner.post(
+        "/api/nova/creative/director/v2/sessions",
+        json={"prompt": "Northwind Kettle commercial", "category": "business_commercial"},
+    )
+    assert created.status_code == 200, created.text
+    session_id = created.json()["id"]
+    refused = owner.post(
+        f"/api/nova/creative/director/v2/sessions/{session_id}/library",
+        files={"file": ("kettle.png", kettle.read_bytes(), "image/png")},
+        data={"role": "product", "authorized": "false"},
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "RIGHTS_REQUIRED"
+    uploaded = owner.post(
+        f"/api/nova/creative/director/v2/sessions/{session_id}/library",
+        files={"file": ("kettle.png", kettle.read_bytes(), "image/png")},
+        data={"role": "product", "authorized": "true"},
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    body = uploaded.json()
+    assert body["quality_class"] == "user_imported"
+    asset_id = body["imported"]["id"]
+    download = owner.get(f"/api/nova/creative/director/v2/sessions/{session_id}/library/{asset_id}")
+    assert download.status_code == 200, download.text
+    assert download.content[:8] == kettle.read_bytes()[:8]
+    assert other.get(f"/api/nova/creative/director/v2/sessions/{session_id}/library/{asset_id}").status_code == 404
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", raising=False)
+    disabled = owner.post(
+        f"/api/nova/creative/director/v2/sessions/{session_id}/library",
+        files={"file": ("kettle.png", kettle.read_bytes(), "image/png")},
+        data={"role": "product", "authorized": "true"},
+    )
+    assert disabled.status_code == 409, disabled.text
+    assert disabled.json()["detail"]["code"] == "FEATURE_DISABLED"

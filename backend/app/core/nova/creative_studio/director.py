@@ -238,6 +238,11 @@ ACTION_REGISTRY = {
         "requires_approval": True,
         "description": "Revise one scene, show a diff, and keep unrelated scenes.",
     },
+    "assign_media": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Import original stills, footage, or authorized audio into this private Director project.",
+    },
     "start_local_preview": {
         "reversible": False,
         "requires_approval": True,
@@ -285,6 +290,7 @@ CUSTOMER_NEXT_ACTION = {
     "validate_missing": "Add the missing items listed, then continue.",
     "propose_soundtrack": "Propose an original local soundtrack.",
     "revise_scene": "Edit one scene. Unrelated scenes stay as they are.",
+    "assign_media": "Import an original product still, presenter, footage, or authorized audio. Draft preview stays a labeled placeholder if you skip this.",
     "start_local_preview": "Approve, then start a local illustrated preview. Paid generation stays off.",
     "poll_status": "Wait for the local preview to finish, or refresh this page.",
     "export_deliverable": "Prepare a private download. Nothing is published.",
@@ -735,6 +741,8 @@ class CreativeDirector:
             "approvals": [],
             "jobs": [],
             "artifacts": [],
+            "library": [],
+            "quality_class": "draft_placeholder",
             "missing": [] if category_id else ["production category"],
             "next_action": "update_plan" if category_id else "choose_category",
             "chat": [],
@@ -963,6 +971,7 @@ class CreativeDirector:
             "live_ai": "BLOCKED",
             "preferences": list(session.get("preferences") or []),
             "memory": session.get("memory") or {},
+            "quality_class": session.get("quality_class") or "draft_placeholder",
         }
         if compact:
             return row
@@ -979,6 +988,8 @@ class CreativeDirector:
                 ],
                 "action_registry": ACTION_REGISTRY,
                 "beginner_demo": session.get("beginner_demo") or False,
+                "library": self._public_library(session),
+                "quality_class": session.get("quality_class") or "draft_placeholder",
             }
         )
         return row
@@ -990,6 +1001,111 @@ class CreativeDirector:
             public["name"] = name
             public["download"] = f"/api/nova/creative/director/v2/sessions/{session['id']}/artifacts/{name}"
         return public
+
+    def _public_library(self, session: dict[str, Any]) -> list[dict[str, Any]]:
+        from app.core.nova.creative_studio.director_library import public_library
+
+        return public_library(session)
+
+    def ingest_library(
+        self,
+        owner_id: str,
+        session_id: str,
+        *,
+        data: bytes,
+        filename: str,
+        role: str,
+        authorized: bool,
+    ) -> dict[str, Any]:
+        self.require_enabled()
+        with _session_lock(owner_id, session_id):
+            session = self._session_or_404(owner_id, session_id)
+            from app.core.nova.creative_studio.director_library import imported_quality_class, ingest_bytes
+
+            row = ingest_bytes(session, data=data, filename=filename, role=role, authorized=authorized)
+            session["quality_class"] = imported_quality_class(session)
+            session["updated_at"] = _now()
+            session.setdefault("jobs", []).append(
+                {
+                    "id": new_id("cjob"),
+                    "kind": "assign_media",
+                    "status": "GENERATED",
+                    "request_id": new_id("req"),
+                    "message": f"Imported {row.get('name')} as {row.get('role')}.",
+                    "updated_at": _now(),
+                }
+            )
+            self.store.save(session)
+            self._audit(session, action="assign_media", result="ok")
+            presented = self.present(session)
+            presented["imported"] = {key: row.get(key) for key in ("id", "role", "name", "kind", "quality_class")}
+            presented["action_result"] = {
+                "ok": True,
+                "message": f"Imported {row.get('name')} as {row.get('role')}. User-imported media.",
+            }
+            return presented
+
+    def library_file(self, owner_id: str, session_id: str, asset_id: str) -> Path:
+        self.require_enabled()
+        session = self._session_or_404(owner_id, session_id)
+        from app.core.nova.creative_studio.director_library import library_file as resolve_library_file
+
+        return resolve_library_file(session, asset_id)
+
+    def _assign_media(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        from app.core.nova.creative_studio.director_library import (
+            imported_quality_class,
+            library_rows,
+            public_library,
+            recommended_missing,
+            _bind_plan,
+        )
+
+        asset_id = str(payload.get("asset_id") or "").strip()
+        if not asset_id:
+            return {
+                "ok": True,
+                "message": "Use the library form to import an original still, footage, or authorized audio.",
+                "recommended_media": recommended_missing(session),
+            }
+        match = next((row for row in library_rows(session) if str(row.get("id") or "") == asset_id), None)
+        if match is None:
+            raise DirectorError("NOT_FOUND", "Director library file not found", http_status=404)
+        role = str(payload.get("role") or match.get("role") or "").strip().lower()
+        if role:
+            match["role"] = role
+            for index, row in enumerate(session.get("library") or []):
+                if str(row.get("id") or "") == asset_id:
+                    session["library"][index] = match
+                    break
+            _bind_plan(session, match)
+        aspect = str(payload.get("aspect") or "").strip()
+        crop = payload.get("crop") if isinstance(payload.get("crop"), dict) else None
+        scene_id = str(payload.get("scene_id") or "").strip()
+        if aspect or crop or scene_id:
+            plan = session.setdefault("plan", {})
+            assignments = [
+                item
+                for item in (plan.get("media_assignments") or [])
+                if str(item.get("asset_id") or "") != asset_id
+            ]
+            assignments.append(
+                {
+                    "asset_id": asset_id,
+                    "role": match.get("role"),
+                    "scene_id": scene_id or None,
+                    "aspect": aspect or None,
+                    "crop": crop,
+                }
+            )
+            plan["media_assignments"] = assignments
+        session["quality_class"] = imported_quality_class(session)
+        return {
+            "ok": True,
+            "message": f"Assigned {match.get('name')} as {match.get('role')}. User-imported media.",
+            "library": public_library(session),
+            "quality_class": session["quality_class"],
+        }
 
     def _apply_mode(self, session: dict[str, Any], mode: str) -> dict[str, Any]:
         chosen = str(mode or "").strip().lower()
@@ -1031,6 +1147,8 @@ class CreativeDirector:
             return self._propose_soundtrack(session)
         if action == "revise_scene":
             return self._revise_scene(session, payload)
+        if action == "assign_media":
+            return self._assign_media(session, payload)
         if action == "start_local_preview":
             return self._start_local_preview(session, payload)
         if action == "poll_status":
@@ -1296,14 +1414,38 @@ class CreativeDirector:
             missing.append("rights acknowledgment")
         if not session.get("studio_project_id"):
             missing.append("private Studio project")
+        from app.core.nova.creative_studio.director_library import recommended_missing
+
+        recommended = recommended_missing(session)
+        if session.get("mode") == "professional" and recommended:
+            missing.extend(recommended)
+        elif recommended:
+            session["library_hint"] = recommended
         session["missing"] = missing
         if missing:
-            session["next_action"] = "create_project" if "private Studio project" in missing else "acknowledge_rights"
+            if "private Studio project" in missing:
+                session["next_action"] = "create_project"
+            elif "rights acknowledgment" in missing:
+                session["next_action"] = "acknowledge_rights"
+            elif recommended:
+                session["next_action"] = "assign_media"
+            else:
+                session["next_action"] = "acknowledge_rights"
             session["stage"] = "preflight"
-            return {"ok": True, "ready": False, "missing": missing, "message": "Missing items must be completed before a local preview."}
+            return {
+                "ok": True,
+                "ready": False,
+                "missing": missing,
+                "recommended_media": recommended,
+                "message": "Missing items must be completed before a local preview.",
+            }
         session["stage"] = "approved_render"
         session["next_action"] = "start_local_preview"
-        return {"ok": True, "ready": True, "missing": [], "message": "Preflight passed for a local illustrated preview. Approve render to continue."}
+        hint = session.get("library_hint") or recommended
+        message = "Preflight passed for a local illustrated preview. Approve render to continue."
+        if hint:
+            message += " Import original media to replace the labeled draft placeholder. Missing: " + "; ".join(hint)
+        return {"ok": True, "ready": True, "missing": [], "recommended_media": hint, "message": message}
 
     def _propose_soundtrack(self, session: dict[str, Any]) -> dict[str, Any]:
         from app.core.nova.creative_studio.director_media import write_score_wav
@@ -1392,6 +1534,16 @@ class CreativeDirector:
                 raise DirectorError("RIGHTS_REQUIRED", "Confirm original or rights-cleared fixtures before preview.")
             if not session.get("studio_project_id"):
                 raise DirectorError("NOT_READY", "Create the private Studio project before a local preview.")
+            from app.core.nova.creative_studio.director_library import recommended_missing
+
+            recommended = recommended_missing(session)
+            if session.get("mode") == "professional" and recommended:
+                raise DirectorError(
+                    "MEDIA_REQUIRED",
+                    "Professional preview needs an imported original still, footage, or authorized audio: "
+                    + "; ".join(recommended),
+                    http_status=409,
+                )
             if session.get("stage") == "rendering" and session.get("status") == "in_progress":
                 return self.present(session)
             session["preview_epoch"] = int(session.get("preview_epoch") or 0) + 1
@@ -1416,7 +1568,14 @@ class CreativeDirector:
                     self.store.save(session)
                     self._audit(session, action="start_local_preview", result="error", error_code=exc.code, request_id=req)
             raise DirectorError(exc.code, exc.message, http_status=403) from exc
-        except DirectorError:
+        except DirectorError as exc:
+            with _session_lock(owner_id, session_id):
+                session = self._session_or_404(owner_id, session_id)
+                if self._preview_is_current(session, working) and session.get("status") == "in_progress":
+                    if not self._mark_preview_cancelled(session, owner_id, session_id):
+                        self._mark_preview_failed(session)
+                    self.store.save(session)
+                    self._audit(session, action="start_local_preview", result="error", error_code=exc.code, request_id=req)
             raise
         except Exception as exc:
             with _session_lock(owner_id, session_id):
@@ -1494,6 +1653,10 @@ class CreativeDirector:
                 }
             else:
                 _merge_file_artifacts(session, artifacts)
+                quality = result.get("quality") or {}
+                session["quality_class"] = (
+                    quality.get("quality_class") or session.get("quality_class") or "draft_placeholder"
+                )
                 session["stage"] = "review_revise"
                 session["next_action"] = "export_deliverable"
                 session["status"] = "in_progress"
@@ -1553,6 +1716,16 @@ class CreativeDirector:
             raise DirectorError("RIGHTS_REQUIRED", "Confirm original or rights-cleared fixtures before preview.")
         if not session.get("studio_project_id"):
             raise DirectorError("NOT_READY", "Create the private Studio project before a local preview.")
+        from app.core.nova.creative_studio.director_library import recommended_missing
+
+        recommended = recommended_missing(session)
+        if session.get("mode") == "professional" and recommended:
+            raise DirectorError(
+                "MEDIA_REQUIRED",
+                "Professional preview needs an imported original still, footage, or authorized audio: "
+                + "; ".join(recommended),
+                http_status=409,
+            )
         session["stage"] = "rendering"
         session["status"] = "in_progress"
         kwargs: dict[str, Any] = {}
@@ -1575,6 +1748,8 @@ class CreativeDirector:
                 "artifacts": session.get("artifacts") or [],
             }
         _merge_file_artifacts(session, result.get("artifacts") or [])
+        quality = result.get("quality") or {}
+        session["quality_class"] = quality.get("quality_class") or session.get("quality_class") or "draft_placeholder"
         session["stage"] = "review_revise"
         session["next_action"] = "export_deliverable"
         session["status"] = "in_progress"

@@ -215,6 +215,7 @@
     if (action === "start_local_preview") return "Start local preview";
     if (action === "create_project") return "Create private project";
     if (action === "acknowledge_rights") return "Confirm rights";
+    if (action === "assign_media") return "Import original media";
     if (action === "update_plan") return "Update plan";
     if (action === "generate_script") return "Create script";
     if (action === "generate_storyboard") return "Create storyboard";
@@ -296,6 +297,66 @@
     }
     return list;
   }
+  function qualityLabel(state) {
+    var klass = state && state.quality_class ? String(state.quality_class) : "draft_placeholder";
+    if (klass === "user_imported") return "User-imported original media. Not cinematic photoreal.";
+    if (klass === "locally_rendered") return "Locally rendered original score or stills. Not a licensed catalog.";
+    return "Draft placeholder. Import original media to replace the labeled geometric preview.";
+  }
+  function renderLibrary(state) {
+    var quality = $("director-v2-quality");
+    if (quality) quality.textContent = qualityLabel(state);
+    var host = $("director-v2-library-list");
+    if (!host) return;
+    host.innerHTML = "";
+    ((state && state.library) || []).forEach(function (row) {
+      var chip = document.createElement("span");
+      chip.className = "director-v2-chip";
+      chip.textContent = (row.role || "file") + ": " + (row.name || row.id || "imported");
+      host.appendChild(chip);
+    });
+  }
+  async function uploadLibrary() {
+    var generation = requestGeneration;
+    await ensureSession(generation);
+    if (!isCurrent(generation) || !sessionId) return;
+    var input = $("director-v2-library-file");
+    var role = $("director-v2-library-role");
+    var authorized = $("director-v2-library-authorized");
+    if (!input || !input.files || !input.files[0]) {
+      setStatus("Choose an original still, footage, or authorized audio first.");
+      return;
+    }
+    var body = new FormData();
+    body.append("file", input.files[0]);
+    body.append("role", (role && role.value) || "product");
+    body.append("authorized", authorized && authorized.checked ? "true" : "false");
+    var headers = {};
+    if (token()) headers.Authorization = "Bearer " + token();
+    var fetchOpts = { method: "POST", headers: headers, body: body };
+    if (abortController && abortController.signal) fetchOpts.signal = abortController.signal;
+    var path = "/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/library";
+    var shared = typeof window !== "undefined" ? window.AmiCorSession : null;
+    var res = shared && typeof shared.authFetch === "function"
+      ? await shared.authFetch(path, fetchOpts)
+      : await fetch(path, fetchOpts);
+    var presented = null;
+    try { presented = await res.json(); } catch (err) { presented = null; }
+    if (!isCurrent(generation)) return;
+    if (!res.ok) {
+      var detail = (presented && (presented.detail || presented.message)) || ("Import failed (" + res.status + ").");
+      if (typeof detail === "object") {
+        try { detail = JSON.stringify(detail); } catch (err) { detail = "Import failed."; }
+      }
+      var error = new Error(detail || "Import failed.");
+      error.status = res.status;
+      throw error;
+    }
+    applyState(presented);
+    if (presented && presented.action_result && presented.action_result.message) {
+      setStatus(presented.action_result.message);
+    }
+  }
   function renderArtifacts(rows) {
     var host = $("director-v2-artifacts");
     if (!host) return;
@@ -349,6 +410,7 @@
     renderGuidance(state);
     renderStages((state && state.stage_board) || []);
     renderArtifacts((state && state.artifacts) || []);
+    renderLibrary(state);
     updateControls(state);
     syncStudioProjectLabel(state);
     document.querySelectorAll(".director-v2-category").forEach(function (node) {
@@ -600,6 +662,12 @@
       payload.original_or_cleared = true;
       payload.consent_acknowledged = true;
     }
+    if (action === "assign_media") {
+      var fileInput = $("director-v2-library-file");
+      if (fileInput) fileInput.focus();
+      setStatus("Import an original still, footage, or authorized audio below, then continue.");
+      return Promise.resolve();
+    }
     return runAction(action, payload);
   }
   async function withStatus(work) {
@@ -664,6 +732,10 @@
     if ($("director-v2-form")) $("director-v2-form").addEventListener("submit", function (event) {
       event.preventDefault();
       withStatus(sendMessage);
+    });
+    if ($("director-v2-library-form")) $("director-v2-library-form").addEventListener("submit", function (event) {
+      event.preventDefault();
+      withStatus(uploadLibrary);
     });
     if ($("director-v2-next")) $("director-v2-next").addEventListener("click", function () {
       withStatus(continueFromState);

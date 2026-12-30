@@ -107,6 +107,9 @@ def render_or_resume_longform(
     height: int = 540,
     characters: list[dict[str, Any]] | None = None,
     resume: bool = True,
+    imported_still: Path | None = None,
+    imported_audio: Path | None = None,
+    quality_class: str = "draft_placeholder",
 ) -> dict[str, Any]:
     assert_fixture_is_original(title, json_safe(characters))
     assert_not_protected(title=title, extra_text=json_safe(characters), operation="longform_render")
@@ -185,6 +188,9 @@ def render_or_resume_longform(
             ],
             mood="warm" if spec["index"] % 2 else "bright",
             genre="cinematic",
+            imported_still=imported_still,
+            imported_audio=imported_audio,
+            quality_class=quality_class,
         )
         if abs(float(encoded.get("duration_seconds") or 0) - spec["duration_seconds"]) > 2.0:
             raise DirectorMediaError(

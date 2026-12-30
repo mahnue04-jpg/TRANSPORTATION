@@ -6,7 +6,7 @@
   <title>AMICOR Creative Studio</title>
   <link rel="icon" href="/static/branding/favicon.ico" sizes="any" />
   <link rel="stylesheet" href="/static/branding/brand.css" />
-  <link rel="stylesheet" href="/static/nova-creative/creative.css?v=director-v2-20261230c" />
+  <link rel="stylesheet" href="/static/nova-creative/creative.css?v=director-v2-20261230i" />
 </head>
 <body>
   <a class="skip-link" href="#studio-main">Skip to Creative Studio content</a>
@@ -98,6 +98,33 @@
         <p id="director-v2-guidance" class="director-v2-guidance"></p>
         <p id="director-v2-download-help" class="hint" hidden>Your file stays private. Use Download private file. Nothing is published.</p>
         <p id="director-v2-missing" class="hint"></p>
+        <section id="director-v2-library" class="director-v2-library" aria-label="Private original media">
+          <p id="director-v2-quality" class="hint">Draft placeholder until you import original media.</p>
+          <form id="director-v2-library-form" class="director-v2-library-form">
+            <label for="director-v2-library-file">Import original still, footage, or authorized audio
+              <input id="director-v2-library-file" type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,audio/wav,audio/mpeg,audio/mp4,.json" />
+            </label>
+            <label for="director-v2-library-role">Role
+              <select id="director-v2-library-role" aria-label="Media role">
+                <option value="product">Product still</option>
+                <option value="presenter">Presenter still</option>
+                <option value="character">Character</option>
+                <option value="background">Background</option>
+                <option value="footage">Footage</option>
+                <option value="soundtrack">Soundtrack</option>
+                <option value="narration">Narration</option>
+                <option value="sfx">Sound effect</option>
+                <option value="character_rig">Character rig</option>
+              </select>
+            </label>
+            <label class="director-v2-library-auth">
+              <input id="director-v2-library-authorized" type="checkbox" />
+              This file is original or rights-cleared
+            </label>
+            <button type="submit" id="director-v2-library-upload" class="secondary">Import into this project</button>
+          </form>
+          <div id="director-v2-library-list" class="director-v2-artifacts" aria-label="Imported original files"></div>
+        </section>
         <form id="director-v2-form" class="director-v2-form">
           <label for="director-v2-input">Describe the project
             <textarea id="director-v2-input" rows="3" maxlength="2000" placeholder="Example: a 45 second vertical video for a fictional lantern shop"></textarea>
@@ -797,7 +824,7 @@
   <script src="/static/nova-creative/auth-session-guard.js"></script>
   <script src="/static/nova-creative/creative.js?v=workspace-private-movie-20261228"></script>
   <script src="/static/nova-creative/movie-studio.js?v=line-voices-review-20261229"></script>
-  <script src="/static/nova-creative/director-v2.js?v=director-v2-20261230h"></script>
+  <script src="/static/nova-creative/director-v2.js?v=director-v2-20261230i"></script>
 </body>
 </html>
 

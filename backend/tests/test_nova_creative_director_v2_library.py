@@ -1,0 +1,213 @@
+"""Isolated Director V2 library: imported media is rendered, missing files remedy, owners stay apart."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from app.core.nova.creative_studio.director import CreativeDirector, DirectorError
+from app.core.nova.creative_studio.director_acceptance import render_category_preview
+from app.core.nova.creative_studio.director_library import write_fictional_product_still
+from app.core.nova.creative_studio.store import reset_store_for_tests
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT", str(tmp_path / "director"))
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ACCEPTANCE_SECONDS", "2")
+    monkeypatch.delenv("NOVA_CREATIVE_MEDIA_DIR", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_REVIEW", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_SQLITE", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_MEDIA", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    reset_store_for_tests()
+    yield
+    reset_store_for_tests()
+
+
+def _ready(director: CreativeDirector, *, category: str, title: str, mode: str = "guided"):
+    session = director.create_session("owner-a", prompt=title, category=category, mode=mode)
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "update_plan",
+        {"title": title, "category": category},
+    )
+    director.apply_action("owner-a", session["id"], "create_project", {"title": title})
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "acknowledge_rights",
+        {"original_or_cleared": True, "consent_acknowledged": True},
+    )
+    presented = director.get_session("owner-a", session["id"])
+    approved = director.approve(
+        "owner-a",
+        session["id"],
+        action="start_local_preview",
+        plan_version=presented["plan_version"],
+        effect="local_illustrated_preview",
+    )
+    return session, approved
+
+
+def _kettle_pixels(path: Path) -> int:
+    image = Image.open(path).convert("RGB")
+    return sum(
+        1
+        for red, green, blue in image.getdata()
+        if abs(red - 168) < 36 and abs(green - 176) < 36 and abs(blue - 184) < 36
+    )
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for local illustrated encodes")
+def test_imported_product_still_is_composited_into_preview(tmp_path: Path):
+    director = CreativeDirector()
+    session, _approved = _ready(
+        director,
+        category="business_commercial",
+        title="Northwind Kettle — morning boil",
+    )
+    kettle = tmp_path / "northwind-kettle.png"
+    write_fictional_product_still(kettle, kind="kettle", title="Northwind Kettle")
+    imported = director.ingest_library(
+        "owner-a",
+        session["id"],
+        data=kettle.read_bytes(),
+        filename="northwind-kettle.png",
+        role="product",
+        authorized=True,
+    )
+    assert imported["quality_class"] == "user_imported"
+    assert imported["library"][0]["role"] == "product"
+    raw = director.store.get("owner-a", session["id"])
+    assert raw is not None
+    result = render_category_preview(raw, tmp_path / "imported-commercial")
+    assert result["quality"]["quality_class"] == "user_imported"
+    assert result["quality"]["render_mode"] == "imported_still_composite"
+    assert "User-imported" in result["message"]
+    posters = list((tmp_path / "imported-commercial").rglob("imported-poster.png"))
+    assert posters, "imported poster was not written"
+    poster = posters[0]
+    assert _kettle_pixels(poster) > 80
+    draft = render_category_preview(
+        {
+            **raw,
+            "library": [],
+            "plan": {**(raw.get("plan") or {}), "brand_assets": []},
+        },
+        tmp_path / "draft-commercial",
+    )
+    assert draft["quality"]["quality_class"] == "draft_placeholder"
+    assert draft["quality"]["render_mode"] == "illustrated_puppet_keyframes"
+    assert "Draft placeholder" in draft["message"]
+
+
+def test_professional_preview_requires_imported_media():
+    director = CreativeDirector()
+    session, approved = _ready(
+        director,
+        category="business_commercial",
+        title="Northwind Kettle — morning boil",
+        mode="professional",
+    )
+    checked = director.apply_action("owner-a", session["id"], "validate_missing", {})
+    assert checked["action_result"]["ready"] is False
+    assert checked["next_action"] == "assign_media"
+    with pytest.raises(DirectorError) as exc:
+        director.apply_action(
+            "owner-a",
+            session["id"],
+            "start_local_preview",
+            {},
+            approval_id=approved["approval"]["id"],
+        )
+    assert exc.value.code == "MEDIA_REQUIRED"
+
+
+def test_unusable_imported_still_surfaces_a_remedy(tmp_path: Path):
+    director = CreativeDirector()
+    session, _approved = _ready(
+        director,
+        category="social_media_video",
+        title="Harbor Lamp Co evening",
+    )
+    lamp = tmp_path / "harbor-lamp.png"
+    write_fictional_product_still(lamp, kind="lamp", title="Harbor Lamp Co")
+    director.ingest_library(
+        "owner-a",
+        session["id"],
+        data=lamp.read_bytes(),
+        filename="harbor-lamp.png",
+        role="product",
+        authorized=True,
+    )
+    raw = director.store.get("owner-a", session["id"])
+    assert raw is not None
+    stored = Path(str(raw["library"][0]["path"]))
+    stored.unlink()
+    with pytest.raises(DirectorError) as exc:
+        render_category_preview(raw, tmp_path / "broken")
+    assert exc.value.code == "MEDIA_UNUSABLE"
+    assert "replacement" in exc.value.message.lower()
+
+
+def test_library_files_are_owner_scoped(tmp_path: Path):
+    director = CreativeDirector()
+    session, _approved = _ready(director, category="image_production", title="Willow stills")
+    still = tmp_path / "storefront.png"
+    write_fictional_product_still(still, kind="storefront", title="Willow & Pine")
+    imported = director.ingest_library(
+        "owner-a",
+        session["id"],
+        data=still.read_bytes(),
+        filename="storefront.png",
+        role="background",
+        authorized=True,
+    )
+    asset_id = imported["imported"]["id"]
+    path = director.library_file("owner-a", session["id"], asset_id)
+    assert path.is_file()
+    assert "owner-a" in path.parts
+    other = CreativeDirector()
+    with pytest.raises(DirectorError) as missing:
+        other.get_session("owner-b", session["id"])
+    assert missing.value.code == "NOT_FOUND"
+    with pytest.raises(DirectorError) as forbidden:
+        other.library_file("owner-b", session["id"], asset_id)
+    assert forbidden.value.code == "NOT_FOUND"
+
+
+def test_guided_draft_still_renders_without_import():
+    director = CreativeDirector()
+    session, _approved = _ready(director, category="social_media_video", title="Harbor Lamp Co evening")
+    checked = director.apply_action("owner-a", session["id"], "validate_missing", {})
+    assert checked["action_result"]["ready"] is True
+    assert checked["next_action"] == "start_local_preview"
+    assert checked["quality_class"] == "draft_placeholder"
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for imported audio pad")
+def test_imported_soundtrack_skips_synthetic_score(tmp_path: Path):
+    from app.core.nova.creative_studio.director_media import write_score_wav
+
+    director = CreativeDirector()
+    session, _approved = _ready(director, category="original_soundtrack", title="Copper Rail score")
+    wav = tmp_path / "track.wav"
+    write_score_wav(wav, seconds=1.0, mood="warm", genre="cinematic")
+    director.ingest_library(
+        "owner-a",
+        session["id"],
+        data=wav.read_bytes(),
+        filename="track.wav",
+        role="soundtrack",
+        authorized=True,
+    )
+    raw = director.store.get("owner-a", session["id"])
+    assert raw is not None
+    result = render_category_preview(raw, tmp_path / "score")
+    assert result["quality"]["quality_class"] == "user_imported"
+    assert "Imported original" in result["message"]

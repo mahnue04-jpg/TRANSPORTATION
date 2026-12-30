@@ -97,6 +97,14 @@ def test_director_panel_is_present_but_hidden_by_default():
     assert "SpeechRecognition" in JS
     assert "res.status === 401" in JS
     assert "position:sticky;top:0;z-index:50" not in CSS.replace(" ", "")
+    assert 'id="director-v2-library"' in HTML
+    assert 'id="director-v2-library-form"' in HTML
+    assert 'id="director-v2-quality"' in HTML
+    assert "/library" in JS
+    assert "uploadLibrary" in JS
+    assert "FormData" in JS
+    assert "quality_class" in JS
+    assert "assign_media" in JS
 
 
 def test_director_js_does_not_call_paid_providers():
