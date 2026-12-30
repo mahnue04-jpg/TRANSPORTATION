@@ -9,6 +9,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.auth import UserContext, get_current_user_context
+from app.core.nova.creative_studio.director_isolated import (
+    isolated_media_root,
+    isolated_studio_service,
+    reset_isolated_runtime_for_tests,
+)
 from app.core.nova.creative_studio.director_router import router
 from app.core.nova.router import require_nova_access
 from app.db.session import get_db
@@ -17,10 +22,15 @@ from app.db.session import get_db
 @pytest.fixture
 def isolated_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "director-http"
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_REVIEW", "true")
     monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT", str(root))
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_SQLITE", str(root / "fictional-studio.sqlite"))
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_MEDIA", str(root / "media"))
     monkeypatch.setenv("NOVA_V3_OWNER_EMAILS", "owner@amicor.test")
     monkeypatch.setenv("PYTEST_CURRENT_TEST", "test_nova_creative_director_v2_http")
-    return root
+    reset_isolated_runtime_for_tests()
+    yield root
+    reset_isolated_runtime_for_tests()
 
 
 def _client(
@@ -29,6 +39,7 @@ def _client(
     *,
     email: str = "owner@amicor.test",
     role: str = "owner",
+    db_factory=None,
 ) -> TestClient:
     app = FastAPI()
     app.include_router(router)
@@ -39,7 +50,8 @@ def _client(
         role=role,
         organization_id=org,
     )
-    app.dependency_overrides[get_db] = lambda: None
+    if db_factory is not None:
+        app.dependency_overrides[get_db] = db_factory
     return TestClient(app)
 
 
@@ -54,6 +66,10 @@ def test_status_reports_disabled_without_creating_work(isolated_root, monkeypatc
     assert body["live_model"] is False
     assert body["live_ai"] == "BLOCKED"
     assert body["release_stop_active"] is True
+    assert body["isolated_review_required"] is True
+    assert body["shared_studio_db"] is False
+    assert body["external_publishing"] is False
+    assert body["paid_generation"] is False
     created = client.post("/api/nova/creative/director/v2/sessions", json={"prompt": "lantern shop"})
     assert created.status_code == 409, created.text
     assert created.json()["detail"]["code"] == "FEATURE_DISABLED"
@@ -104,7 +120,7 @@ def test_artifact_download_is_owner_scoped(isolated_root, monkeypatch):
     director = CreativeDirector()
     raw = director.store.get("owner-a", session_id)
     assert raw is not None
-    folder = isolated_root / "owner-a" / session_id / "acceptance"
+    folder = isolated_media_root() / "owner-a" / session_id / "acceptance"
     folder.mkdir(parents=True, exist_ok=True)
     still = folder / "A08-character.png"
     still.write_bytes(b"\x89PNG\r\n\x1a\nnot-a-real-png")
@@ -177,3 +193,173 @@ def test_protected_prompt_is_forbidden(isolated_root, monkeypatch):
         json={"prompt": "Continue Magical Forest Adventure"},
     )
     assert response.status_code == 403, response.text
+
+
+def test_director_router_never_imports_shared_studio_session():
+    import inspect
+
+    from app.core.nova.creative_studio import director_router as mod
+
+    source = inspect.getsource(mod)
+    assert "from app.core.nova.creative_studio.service import get_service" not in source
+    assert "from app.db.session import get_db" not in source
+    assert "Depends(get_db)" not in source
+    assert "from app.db.session" not in source
+    assert "isolated_director" in source
+
+
+def test_shared_service_never_used_even_if_poisoned(isolated_root, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
+
+    def boom(*_args, **_kwargs):
+        raise AssertionError("shared Creative Studio service / hosted SessionLocal must not be used")
+
+    monkeypatch.setattr("app.core.nova.creative_studio.service.get_service", boom)
+    monkeypatch.setattr("app.core.nova.creative_studio.store.get_db_store", boom)
+    monkeypatch.setattr("app.core.nova.creative_studio.store.get_store", boom)
+    monkeypatch.setattr("app.core.nova.creative_studio.store.SessionLocal", boom)
+    monkeypatch.setattr("app.db.session.SessionLocal", boom)
+
+    class PoisonedDb:
+        def execute(self, *_args, **_kwargs):
+            raise AssertionError("hosted FastAPI db used")
+
+        def get(self, *_args, **_kwargs):
+            raise AssertionError("hosted FastAPI db used")
+
+        def query(self, *_args, **_kwargs):
+            raise AssertionError("hosted FastAPI db used")
+
+        def commit(self):
+            raise AssertionError("hosted FastAPI db used")
+
+    owner = _client("owner-a", "org-a", db_factory=lambda: PoisonedDb())
+    created = owner.post(
+        "/api/nova/creative/director/v2/sessions",
+        json={"prompt": "Harbor Lamp Co vertical video", "category": "social_media_video"},
+    )
+    assert created.status_code == 200, created.text
+    session_id = created.json()["id"]
+    project = owner.post(
+        f"/api/nova/creative/director/v2/sessions/{session_id}/actions/create_project",
+        json={"payload": {"title": "Harbor Lamp Co evening"}},
+    )
+    assert project.status_code == 200, project.text
+    sqlite = isolated_root / "fictional-studio.sqlite"
+    assert sqlite.is_file()
+    studio = isolated_studio_service()
+    rows = studio.list_projects("owner-a")
+    assert len(rows) == 1
+    assert rows[0]["title"] == "Harbor Lamp Co evening"
+    assert studio.list_projects("owner-b") == []
+
+
+def test_two_principals_are_isolated_in_sqlite_and_sessions(isolated_root, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
+    owner = _client("owner-a", "org-a")
+    other = _client("owner-b", "org-b")
+    created = owner.post(
+        "/api/nova/creative/director/v2/sessions",
+        json={"prompt": "Harbor Lamp Co vertical video", "category": "social_media_video"},
+    )
+    assert created.status_code == 200, created.text
+    session_id = created.json()["id"]
+    project = owner.post(
+        f"/api/nova/creative/director/v2/sessions/{session_id}/actions/create_project",
+        json={"payload": {"title": "Harbor Lamp Co evening"}},
+    )
+    assert project.status_code == 200, project.text
+    assert other.get(f"/api/nova/creative/director/v2/sessions/{session_id}").status_code == 404
+    assert other.get("/api/nova/creative/director/v2/sessions").json()["sessions"] == []
+    studio = isolated_studio_service()
+    assert studio.list_projects("owner-a")[0]["id"] == project.json()["studio_project_id"]
+    assert studio.list_projects("owner-b") == []
+    from app.core.nova.creative_studio.service import CreativeStudioError
+
+    with pytest.raises(CreativeStudioError) as missing:
+        studio.get_project("owner-b", project.json()["studio_project_id"])
+    assert missing.value.code == "NOT_FOUND"
+
+
+def test_missing_isolated_review_config_is_rejected(monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_REVIEW", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_SQLITE", raising=False)
+    client = _client()
+    response = client.post(
+        "/api/nova/creative/director/v2/sessions",
+        json={"prompt": "Harbor Lamp Co vertical video", "category": "social_media_video"},
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "ISOLATED_REVIEW_REQUIRED"
+
+
+def test_unsafe_isolated_root_is_rejected(monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_REVIEW", "true")
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT", "/data/onboarding_docs/nova_creative_media")
+    client = _client()
+    response = client.post(
+        "/api/nova/creative/director/v2/sessions",
+        json={"prompt": "Harbor Lamp Co vertical video", "category": "social_media_video"},
+    )
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"]["code"] == "SHARED_STORAGE_REFUSED"
+
+
+def test_sqlite_outside_isolated_root_is_rejected(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_REVIEW", "true")
+    root = tmp_path / "director-ok"
+    root.mkdir()
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT", str(root))
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_SQLITE", str(tmp_path / "outside.sqlite"))
+    client = _client()
+    response = client.post(
+        "/api/nova/creative/director/v2/sessions",
+        json={"prompt": "Harbor Lamp Co vertical video", "category": "social_media_video"},
+    )
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"]["code"] == "SHARED_STORAGE_REFUSED"
+
+
+def test_release_stop_and_publication_and_provider_actions_are_refused(isolated_root, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
+    client = _client()
+    created = client.post(
+        "/api/nova/creative/director/v2/sessions",
+        json={"prompt": "Harbor Lamp Co vertical video", "category": "social_media_video"},
+    )
+    session_id = created.json()["id"]
+    stop = client.post(
+        f"/api/nova/creative/director/v2/sessions/{session_id}/actions/start_local_preview",
+        json={"payload": {"lift_release_stop": True}},
+    )
+    assert stop.status_code == 409, stop.text
+    assert stop.json()["detail"]["code"] == "RELEASE_STOP"
+    for action in ("publish", "checkout", "enable_paid_generation", "purchase_credits"):
+        blocked = client.post(
+            f"/api/nova/creative/director/v2/sessions/{session_id}/actions/{action}",
+            json={"payload": {}},
+        )
+        assert blocked.status_code == 409, blocked.text
+        assert blocked.json()["detail"]["code"] == "AUTHORIZATION_BLOCKED"
+
+
+def test_protected_id_is_forbidden_before_lookup_over_http(isolated_root, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
+    monkeypatch.setenv("NOVA_CREATIVE_PROTECTED_PROJECT_IDS", "cproj_forest_hold")
+    client = _client()
+    created = client.post(
+        "/api/nova/creative/director/v2/sessions",
+        json={"prompt": "Harbor Lamp Co vertical video", "category": "social_media_video"},
+    )
+    session_id = created.json()["id"]
+    response = client.post(
+        f"/api/nova/creative/director/v2/sessions/{session_id}/actions/create_project",
+        json={"payload": {"title": "Harbor Lamp Co evening", "project_id": "cproj_forest_hold"}},
+    )
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"]["code"] == "PROTECTED_PROJECT"
+    assert isolated_studio_service().list_projects("owner-1") == []

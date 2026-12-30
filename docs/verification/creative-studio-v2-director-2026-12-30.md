@@ -198,3 +198,62 @@ Review comments on `54debbc0` addressed on this branch:
 - After a plan mutation, `next_action` returns to `create_project` / `acknowledge_rights` / `validate_missing` instead of skipping to `start_local_preview`.
 - `start_local_preview` re-checks rights acknowledgment and a private Studio project id.
 - Motion frames paint at most six characters. Preview fixtures keep the full planned list. The extras label is a separate width-safe line (`+N more planned` on vertical frames), not a suffix that clips off the shot line. Extra names stay on the plan, not dropped from storage.
+
+## 15. Staging-readiness integration review (this run)
+
+**Review candidate only. Do not merge or deploy. Release STOP remains ACTIVE. Flag default OFF.**
+
+| Item | Value |
+|---|---|
+| Integration branch | `cursor/creative-studio-v2-staging-review-a35a` |
+| Based on | exact PR #753 head `58a9d4ab8f89894a619006709ffc914368399236` |
+| Applied | PR #754 `09dfab873b8591f7be3ef20cbc8fb830e69d8b81` (no-ff merge; both histories preserved) |
+| Also contains | PR #752 `0130c28fbbc982879b3147fd52e3aa16473e6293` (ancestor of #753) |
+| Divergence of #754 vs #753 | `20b66f258d0347c9d91958f18cc0243ed733e6c1` (PR #751). #754 never received the six live encoder/audio fixes. This integration branch has both. |
+| Existing PRs | **not merged, not force-pushed** |
+| Magical Forest Adventure | untouched; protected IDs refused before any Studio lookup |
+| Spend | **$0 incremental** |
+
+### Isolation
+
+Director HTTP no longer calls `get_service(db)` or `Depends(get_db)`. Mutating Director routes require:
+
+- `NOVA_CREATIVE_DIRECTOR_ISOLATED_REVIEW=true`
+- `NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT` (dedicated subdirectory; not Creative media roots, not `/`, not `/tmp`)
+- SQLite file `NOVA_CREATIVE_DIRECTOR_ISOLATED_SQLITE` or `{root}/fictional-studio.sqlite` **under** that root
+- Media `NOVA_CREATIVE_DIRECTOR_ISOLATED_MEDIA` or `{root}/media` **under** that root
+
+Missing config → `409 ISOLATED_REVIEW_REQUIRED`. Overlap with Creative media / `DATABASE_URL` sqlite → `403 SHARED_STORAGE_REFUSED`. Flag off → `409 FEATURE_DISABLED` (legacy). Movie Studio / other Studio routers are unchanged and still use the application DB.
+
+### Shared-DB startup risk (do not ignore)
+
+1. **This review candidate must not be pointed at hosted Studio `DATABASE_URL`.** FastAPI still boots other routes (Movie Studio, Creative Studio) against `DATABASE_URL`. Only Director V2 HTTP is fail-closed off that session.
+2. If isolated env vars are **unset** and the flag is **on**, Director HTTP now **409s** instead of writing to the hosted Studio DB. That is the intended fail-closed behavior. Previously `_director(db) -> get_service(db)` would have used the request Session.
+3. Existing staging `nova-studio-validation-350` at `0130c28f` (#752) does **not** include Director V2. Do not deploy this branch onto that service from this agent. Rollback deployment if someone later deploys anyway: `dep-dcq3t6rl550s73aeahfg`.
+4. Pytest `reset_store_for_tests()` / `ensure_nova_creative_schema()` without an engine still target the process `DATABASE_URL`. Never run Director tests with the hosted Studio URL.
+
+### Safe staging rehearsal ($0, instructions only — do not execute from this agent)
+
+Use a **disposable local process**, not `nova-studio-validation-350`:
+
+```
+cd backend
+export TESTING=true
+export DATABASE_URL=sqlite:////tmp/amicor-director-v2-rehearsal/app-boot.sqlite
+export NOVA_CREATIVE_DIRECTOR_V2_ENABLED=true
+export NOVA_CREATIVE_DIRECTOR_ISOLATED_REVIEW=true
+export NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT=/tmp/amicor-director-v2-rehearsal/isolated
+export NOVA_CREATIVE_DIRECTOR_ISOLATED_SQLITE=/tmp/amicor-director-v2-rehearsal/isolated/fictional-studio.sqlite
+export NOVA_CREATIVE_DIRECTOR_ISOLATED_MEDIA=/tmp/amicor-director-v2-rehearsal/isolated/media
+unset NOVA_CREATIVE_MEDIA_DIR
+unset NOVA_CREATIVE_MOVIE_PRIVATE_DIR
+# Do not export hosted postgres URLs. Do not hit nova-studio-validation-350.
+# Then run the existing pytest files listed in render-backend-diagnostic.yml
+# Director V2 + Movie validation corrections only. Fictional fixtures only.
+```
+
+Stop if isolated sqlite would equal `DATABASE_URL`, if a protected title/id appears, or if any paid provider flag is on.
+
+### Quality honesty
+
+Technical acceptance (pytest, isolated HTTP contracts, encoder/audio/long-form unit tests) is **not** human A/V approval, not a final movie, and not a release. Illustrated puppet keyframes are not photoreal. Live AI stays BLOCKED. Previous eight fictional artifacts under `/tmp/amicor-director-v2-evidence-motion` were not regenerated unless a targeted regression required it.

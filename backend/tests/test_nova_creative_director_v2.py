@@ -279,6 +279,48 @@ def test_plan_duration_is_capped_for_non_movie():
     assert movie_plan["plan"]["duration_seconds"] == 1800
 
 
+def test_protected_project_id_is_refused_before_studio_lookup(monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_PROTECTED_PROJECT_IDS", "cproj_forest_hold")
+
+    class ProbeStudio:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def update_project(self, *args, **kwargs):
+            self.calls.append("update_project")
+            raise AssertionError("protected id must not be looked up")
+
+        def create_project(self, *args, **kwargs):
+            self.calls.append("create_project")
+            raise AssertionError("protected id must not be looked up")
+
+        def generate_script(self, *args, **kwargs):
+            self.calls.append("generate_script")
+            raise AssertionError("protected id must not be looked up")
+
+        def get_project(self, *args, **kwargs):
+            self.calls.append("get_project")
+            raise AssertionError("protected id must not be looked up")
+
+    probe = ProbeStudio()
+    director = CreativeDirector(studio_service=probe)
+    session = director.create_session(
+        "owner-a",
+        prompt="Harbor Lamp Co vertical video",
+        category="social_media_video",
+    )
+    with pytest.raises(DirectorError) as exc:
+        director.apply_action(
+            "owner-a",
+            session["id"],
+            "create_project",
+            {"title": "Harbor Lamp Co evening", "project_id": "cproj_forest_hold"},
+        )
+    assert exc.value.http_status == 403
+    assert exc.value.code == "PROTECTED_PROJECT"
+    assert probe.calls == []
+
+
 def test_missing_studio_project_is_recreated():
     studio = CreativeStudioService(CreativeStudioStore())
     director = CreativeDirector(studio_service=studio)

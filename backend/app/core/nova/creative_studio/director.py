@@ -16,10 +16,15 @@ from typing import Any
 from uuid import uuid4
 
 from app.core.nova.creative_studio.director_intents import apply_plain_language, assistant_reply, is_injection
+from app.core.nova.creative_studio.director_isolated import (
+    isolated_media_root,
+    isolated_review_configured,
+    isolated_session_root,
+    refuse_protected_reference_before_lookup,
+)
 from app.core.nova.creative_studio.director_protect import (
     ProtectedProjectError,
     assert_fixture_is_original,
-    assert_isolated_storage,
     assert_not_protected,
 )
 from app.core.nova.creative_studio.flags import RELEASE_STOP_ACTIVE, director_v2_enabled
@@ -301,12 +306,7 @@ def _now() -> str:
 
 
 def isolated_root() -> Path:
-    configured = str(os.getenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT") or "").strip()
-    if configured:
-        root = Path(configured)
-    else:
-        root = Path(os.getenv("TMPDIR") or "/tmp") / "amicor-director-v2-isolated"
-    return assert_isolated_storage(root)
+    return isolated_session_root()
 
 
 def _session_path(owner_id: str, session_id: str) -> Path:
@@ -358,6 +358,9 @@ def public_status() -> dict[str, Any]:
         "paid_generation": False,
         "external_publishing": False,
         "protected_project_guard": True,
+        "isolated_review_required": True,
+        "isolated_review_configured": isolated_review_configured(),
+        "shared_studio_db": False,
         "beginner_default": "guided",
         "message": (
             "AMICOR AI Creative Director is included in Studio when enabled for private review. "
@@ -734,6 +737,12 @@ class CreativeDirector:
                     "Paid generation, publishing, checkout, outreach, and credential changes stay off.",
                     http_status=409,
                 )
+            if RELEASE_STOP_ACTIVE and (payload or {}).get("lift_release_stop") is True:
+                raise DirectorError(
+                    "RELEASE_STOP",
+                    "Release STOP stays active. Local illustrated preview only.",
+                    http_status=409,
+                )
             spec = ACTION_REGISTRY.get(name)
             if spec is None:
                 raise DirectorError("UNKNOWN_ACTION", "That Director action is not in the allowlist.")
@@ -801,8 +810,8 @@ class CreativeDirector:
         if not name or name in {".", ".."}:
             raise DirectorError("NOT_FOUND", "Director artifact not found", http_status=404)
         session = self._session_or_404(owner_id, session_id)
-        root = isolated_root().resolve()
-        owner_root = _session_path(owner_id, session_id).parent.resolve()
+        session_root = isolated_root().resolve()
+        media_root = isolated_media_root().resolve()
         for row in session.get("artifacts") or []:
             candidate = Path(str(row.get("path") or ""))
             if candidate.name != name:
@@ -813,7 +822,10 @@ class CreativeDirector:
                 raise DirectorError("NOT_FOUND", "Director artifact not found", http_status=404) from exc
             if not resolved.is_file():
                 continue
-            if not resolved.is_relative_to(root) or not resolved.is_relative_to(owner_root):
+            in_session = resolved.is_relative_to(session_root)
+            in_media = resolved.is_relative_to(media_root)
+            owner_ok = str(owner_id) in resolved.parts
+            if not owner_ok or not (in_session or in_media):
                 raise DirectorError(
                     "SHARED_STORAGE_REFUSED",
                     "Director downloads stay inside isolated synthetic storage.",
@@ -976,11 +988,24 @@ class CreativeDirector:
         if not session.get("category") or not session.get("plan"):
             raise DirectorError("PLAN_REQUIRED", "Choose a production type and review the plan first.")
         title = str(payload.get("title") or session.get("title") or session["plan"].get("title") or session.get("prompt") or "Untitled Director project").strip()[:200]
-        assert_not_protected(title=title, extra_text=session.get("prompt"), operation="create_project")
+        client_id = str(payload.get("studio_project_id") or payload.get("project_id") or "").strip()
+        existing_id = str(session.get("studio_project_id") or "").strip() or None
+        refuse_protected_reference_before_lookup(
+            project_id=client_id or existing_id,
+            title=title,
+            extra_text=session.get("prompt"),
+            metadata=session.get("metadata") if isinstance(session.get("metadata"), dict) else None,
+            operation="create_project",
+        )
+        if client_id and client_id != str(existing_id or ""):
+            raise DirectorError(
+                "ISOLATED_PROJECT_REQUIRED",
+                "Director review cannot attach an existing shared Studio project id.",
+                http_status=403,
+            )
         spec = DIRECTOR_CATEGORIES[session["category"]]
         session["title"] = title
         session["plan"]["title"] = title
-        existing_id = session.get("studio_project_id")
         if existing_id and self.studio is not None:
             try:
                 self.studio.update_project(
@@ -1061,6 +1086,12 @@ class CreativeDirector:
         session["stage"] = "script_storyboard"
         session["next_action"] = "generate_storyboard"
         if self.studio is not None and session.get("studio_project_id"):
+            refuse_protected_reference_before_lookup(
+                project_id=str(session.get("studio_project_id") or ""),
+                title=session.get("title") or session.get("prompt"),
+                extra_text=pack.get("short_script"),
+                operation="generate_script",
+            )
             try:
                 self.studio.generate_script(session["owner_id"], session["studio_project_id"])
             except Exception:
@@ -1115,7 +1146,7 @@ class CreativeDirector:
 
         duration = float((session.get("plan") or {}).get("duration_seconds") or 30)
         duration = min(max(duration, 2.0), 180.0)
-        folder = isolated_root() / session["owner_id"] / session["id"] / "audio"
+        folder = isolated_media_root() / session["owner_id"] / session["id"] / "audio"
         path = folder / f"proposed-score-{session.get('plan_version') or 1}.wav"
         if path.exists():
             path = folder / f"proposed-score-{uuid4().hex[:8]}.wav"
@@ -1179,7 +1210,7 @@ class CreativeDirector:
         kwargs: dict[str, Any] = {}
         if session.get("category") == "movie":
             kwargs["longform_seconds"] = movie_preview_seconds()
-        result = render_category_preview(session, isolated_root(), **kwargs)
+        result = render_category_preview(session, isolated_media_root(), **kwargs)
         session.setdefault("artifacts", []).extend(result.get("artifacts") or [])
         session["stage"] = "review_revise"
         session["next_action"] = "export_deliverable"

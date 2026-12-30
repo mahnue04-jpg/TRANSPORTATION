@@ -58,6 +58,16 @@ class ProtectedProjectError(Exception):
         self.message = message
 
 
+class IsolatedReviewError(Exception):
+    """Fail-closed isolated review mode. HTTP maps http_status."""
+
+    def __init__(self, code: str, message: str, *, http_status: int = 409):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.http_status = http_status
+
+
 def configured_protected_ids() -> set[str]:
     raw = str(os.getenv(PROTECTED_ID_ENV) or "").strip()
     if not raw:

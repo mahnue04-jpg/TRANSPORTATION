@@ -7,15 +7,14 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
 
 from app.auth import UserContext, get_current_user_context
 from app.core.nova.router import require_nova_access
 from app.core.nova.creative_studio.director import CreativeDirector, DirectorError, public_status, seed_beginner_demo
 from app.core.nova.creative_studio.director_enterprise import build_director_enterprise_report
-from app.core.nova.creative_studio.director_protect import ProtectedProjectError
-from app.core.nova.creative_studio.service import get_service
-from app.db.session import get_db
+from app.core.nova.creative_studio.director_isolated import isolated_director
+from app.core.nova.creative_studio.director_protect import IsolatedReviewError, ProtectedProjectError
+from app.core.nova.creative_studio.flags import director_v2_enabled
 
 router = APIRouter(
     prefix="/api/nova/creative/director/v2",
@@ -50,7 +49,7 @@ class ApproveIn(BaseModel):
     effect: str = Field(default="local_preview", max_length=200)
 
 
-def _raise(exc: DirectorError) -> None:
+def _raise(exc: DirectorError | IsolatedReviewError) -> None:
     raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message})
 
 
@@ -60,8 +59,27 @@ def _require_principal(user: UserContext) -> None:
         raise HTTPException(status_code=401, detail="Authentication required")
 
 
-def _director(db: Session) -> CreativeDirector:
-    return CreativeDirector(studio_service=get_service(db))
+def _require_enabled_flag() -> None:
+    """Flag default OFF. Check before opening isolated SQLite so legacy disable stays FEATURE_DISABLED."""
+    if not director_v2_enabled():
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "FEATURE_DISABLED",
+                "message": "Creative Director V2 is disabled. Existing Studio behavior is unchanged.",
+            },
+        )
+
+
+def _director() -> CreativeDirector:
+    """Isolated review Director only. Never the shared Studio service or hosted DB session."""
+    try:
+        return isolated_director()
+    except IsolatedReviewError as exc:
+        _raise(exc)
+        raise
+    except ProtectedProjectError as exc:
+        raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message}) from exc
 
 
 @router.get("/status")
@@ -80,11 +98,14 @@ def director_categories(user: UserContext = Depends(get_current_user_context)) -
 @router.get("/onboarding")
 def director_onboarding(
     user: UserContext = Depends(get_current_user_context),
-    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     _require_principal(user)
+    _require_enabled_flag()
     try:
-        demo = seed_beginner_demo(_director(db), user.user_id)
+        demo = seed_beginner_demo(_director(), user.user_id)
+    except IsolatedReviewError as exc:
+        _raise(exc)
+        raise
     except DirectorError as exc:
         _raise(exc)
         raise
@@ -100,17 +121,20 @@ def director_onboarding(
 def create_director_session(
     payload: SessionIn,
     user: UserContext = Depends(get_current_user_context),
-    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     _require_principal(user)
+    _require_enabled_flag()
     try:
-        return _director(db).create_session(
+        return _director().create_session(
             user.user_id,
             prompt=payload.prompt,
             category=payload.category,
             mode=payload.mode,
             tenant_id=user.organization_id,
         )
+    except IsolatedReviewError as exc:
+        _raise(exc)
+        raise
     except (DirectorError, ProtectedProjectError) as exc:
         if isinstance(exc, ProtectedProjectError):
             raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message}) from exc
@@ -121,11 +145,14 @@ def create_director_session(
 @router.get("/sessions")
 def list_director_sessions(
     user: UserContext = Depends(get_current_user_context),
-    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     _require_principal(user)
+    _require_enabled_flag()
     try:
-        return {"sessions": _director(db).list_sessions(user.user_id)}
+        return {"sessions": _director().list_sessions(user.user_id)}
+    except IsolatedReviewError as exc:
+        _raise(exc)
+        raise
     except DirectorError as exc:
         _raise(exc)
         raise
@@ -135,11 +162,14 @@ def list_director_sessions(
 def get_director_session(
     session_id: str,
     user: UserContext = Depends(get_current_user_context),
-    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     _require_principal(user)
+    _require_enabled_flag()
     try:
-        return _director(db).get_session(user.user_id, session_id)
+        return _director().get_session(user.user_id, session_id)
+    except IsolatedReviewError as exc:
+        _raise(exc)
+        raise
     except DirectorError as exc:
         _raise(exc)
         raise
@@ -150,11 +180,14 @@ def set_director_mode(
     session_id: str,
     payload: ModeIn,
     user: UserContext = Depends(get_current_user_context),
-    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     _require_principal(user)
+    _require_enabled_flag()
     try:
-        return _director(db).set_mode(user.user_id, session_id, payload.mode)
+        return _director().set_mode(user.user_id, session_id, payload.mode)
+    except IsolatedReviewError as exc:
+        _raise(exc)
+        raise
     except DirectorError as exc:
         _raise(exc)
         raise
@@ -165,11 +198,14 @@ def director_message(
     session_id: str,
     payload: MessageIn,
     user: UserContext = Depends(get_current_user_context),
-    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     _require_principal(user)
+    _require_enabled_flag()
     try:
-        return _director(db).message(user.user_id, session_id, payload.text)
+        return _director().message(user.user_id, session_id, payload.text)
+    except IsolatedReviewError as exc:
+        _raise(exc)
+        raise
     except (DirectorError, ProtectedProjectError) as exc:
         if isinstance(exc, ProtectedProjectError):
             raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message}) from exc
@@ -183,11 +219,11 @@ def director_action(
     action: str,
     payload: ActionIn,
     user: UserContext = Depends(get_current_user_context),
-    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     _require_principal(user)
+    _require_enabled_flag()
     try:
-        return _director(db).apply_action(
+        return _director().apply_action(
             user.user_id,
             session_id,
             action,
@@ -195,6 +231,9 @@ def director_action(
             approval_id=payload.approval_id,
             request_id=payload.request_id,
         )
+    except IsolatedReviewError as exc:
+        _raise(exc)
+        raise
     except (DirectorError, ProtectedProjectError) as exc:
         if isinstance(exc, ProtectedProjectError):
             raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message}) from exc
@@ -207,11 +246,14 @@ def download_director_artifact(
     session_id: str,
     artifact_name: str,
     user: UserContext = Depends(get_current_user_context),
-    db: Session = Depends(get_db),
 ) -> FileResponse:
     _require_principal(user)
+    _require_enabled_flag()
     try:
-        path = _director(db).artifact_file(user.user_id, session_id, artifact_name)
+        path = _director().artifact_file(user.user_id, session_id, artifact_name)
+    except IsolatedReviewError as exc:
+        _raise(exc)
+        raise
     except DirectorError as exc:
         _raise(exc)
         raise
@@ -234,17 +276,20 @@ def director_approve(
     session_id: str,
     payload: ApproveIn,
     user: UserContext = Depends(get_current_user_context),
-    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     _require_principal(user)
+    _require_enabled_flag()
     try:
-        return _director(db).approve(
+        return _director().approve(
             user.user_id,
             session_id,
             action=payload.action,
             plan_version=payload.plan_version,
             effect=payload.effect,
         )
+    except IsolatedReviewError as exc:
+        _raise(exc)
+        raise
     except DirectorError as exc:
         _raise(exc)
         raise
@@ -255,6 +300,7 @@ def director_enterprise_report(
     user: UserContext = Depends(get_current_user_context),
 ) -> dict[str, Any]:
     _require_principal(user)
+    _require_enabled_flag()
     return build_director_enterprise_report(
         user.user_id,
         organization_id=user.organization_id,
