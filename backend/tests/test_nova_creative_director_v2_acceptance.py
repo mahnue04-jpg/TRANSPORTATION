@@ -504,6 +504,55 @@ def _approve_export(director: CreativeDirector, session_id: str) -> str:
     return approval["approval"]["id"]
 
 
+def test_failed_full_length_export_stays_reviewable_for_retry(monkeypatch):
+    def fail_render(session, root, **kwargs):
+        raise RuntimeError("encode failed")
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.director_acceptance.render_category_preview",
+        fail_render,
+    )
+    director = CreativeDirector()
+    session_id = _movie_ready_for_export(director)
+    approval_id = _approve_export(director, session_id)
+    with pytest.raises(DirectorError):
+        director.apply_action(
+            "owner-a",
+            session_id,
+            "export_deliverable",
+            {"full_length": True},
+            approval_id=approval_id,
+        )
+    failed = director.get_session("owner-a", session_id)
+    assert failed["status"] == "failed"
+    assert failed["stage"] == "review_revise"
+    assert failed["next_action"] == "export_deliverable"
+
+    calls: list[dict] = []
+
+    def ok_render(session, root, **kwargs):
+        calls.append(kwargs)
+        return {
+            "ok": True,
+            "artifacts": [{"name": "movie-full.mp4", "kind": "video", "path": "movie-full.mp4"}],
+            "rendered_seconds": kwargs.get("longform_seconds"),
+        }
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.director_acceptance.render_category_preview",
+        ok_render,
+    )
+    retried = director.apply_action(
+        "owner-a",
+        session_id,
+        "export_deliverable",
+        {"full_length": True},
+        approval_id=_approve_export(director, session_id),
+    )
+    assert calls and calls[0].get("longform_seconds") == 1800
+    assert retried["action_result"].get("full_length") is True
+
+
 def test_full_length_export_refuses_lift_release_stop(monkeypatch):
     calls: list[dict] = []
 

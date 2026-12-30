@@ -396,9 +396,9 @@
     }
     var board = (state && state.stage_board) || [];
     var canGoBack = board.some(function (row) { return row.status === "completed"; });
-    var retryable = !!(state && (state.status === "failed" || (state.jobs || []).some(function (job) {
+    var retryable = !!(pendingFullLength || (state && (state.status === "failed" || (state.jobs || []).some(function (job) {
       return job.status === "ERROR" && !META_ACTIONS[job.kind];
-    })));
+    }))));
     setControlEnabled("director-v2-back", hasSession && canGoBack && !busy);
     if (retryBtn) {
       retryBtn.hidden = !retryable;

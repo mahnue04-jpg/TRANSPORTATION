@@ -1787,8 +1787,11 @@ class CreativeDirector:
         if session.get("stage") != "rendering" or session.get("status") != "in_progress":
             return
         session["status"] = "failed"
-        session["next_action"] = "start_local_preview"
-        session["stage"] = "approved_render"
+        has_file = any(
+            row.get("path") or row.get("name") or row.get("filename") for row in session.get("artifacts") or []
+        )
+        session["stage"] = "review_revise" if has_file else "approved_render"
+        session["next_action"] = "export_deliverable" if has_file else "start_local_preview"
         session["stage_board"] = _stage_board(session["stage"], failed=session["stage"])
 
     def _mark_preview_cancelled(self, session: dict[str, Any], owner_id: str, session_id: str) -> bool:
