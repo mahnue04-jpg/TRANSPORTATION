@@ -28,6 +28,7 @@ from app.core.nova.creative_studio.director_motion import (
     _font,
     assemble_talking_clip,
     draw_motion_frame,
+    encode_motion_video,
     speak_timed_cues,
     text_line_step,
     timed_speech_cues,
@@ -220,7 +221,7 @@ def test_wrap_text_fits_pixel_width_and_ellipses():
         assert box[2] - box[0] <= 120
 
 
-def _right_margin_is_bar(image, *, y0: int, y1: int, margin: int = 10) -> bool:
+def _right_margin_is_bar(image, *, y0: int, y1: int, margin: int = 12) -> bool:
     width, _height = image.size
     bar = (16, 14, 12)
     for y in range(y0, min(y1, image.size[1])):
@@ -229,6 +230,22 @@ def _right_margin_is_bar(image, *, y0: int, y1: int, margin: int = 10) -> bool:
             if any(abs(pixel[i] - bar[i]) > 18 for i in range(3)):
                 return False
     return True
+
+
+def _bar_band(image, *, from_top: bool) -> tuple[int, int]:
+    bar = (16, 14, 12)
+    height = image.size[1]
+    if from_top:
+        for y in range(height):
+            pixel = image.getpixel((2, y))
+            if any(abs(pixel[i] - bar[i]) > 18 for i in range(3)):
+                return 0, y
+        return 0, 80
+    for y in range(height - 1, -1, -1):
+        pixel = image.getpixel((2, y))
+        if any(abs(pixel[i] - bar[i]) > 18 for i in range(3)):
+            return y + 1, height
+    return height - 80, height
 
 
 def test_portrait_and_landscape_long_text_do_not_clip():
@@ -267,16 +284,152 @@ def test_portrait_and_landscape_long_text_do_not_clip():
     )
     assert portrait.size == (540, 960)
     assert landscape.size == (960, 540)
-    assert _right_margin_is_bar(portrait, y0=0, y1=64)
-    assert _right_margin_is_bar(portrait, y0=portrait.size[1] - 64, y1=portrait.size[1])
-    assert _right_margin_is_bar(landscape, y0=0, y1=56)
-    assert _right_margin_is_bar(landscape, y0=landscape.size[1] - 56, y1=landscape.size[1])
+    p_top = _bar_band(portrait, from_top=True)
+    p_bot = _bar_band(portrait, from_top=False)
+    l_top = _bar_band(landscape, from_top=True)
+    l_bot = _bar_band(landscape, from_top=False)
+    assert _right_margin_is_bar(portrait, y0=p_top[0], y1=p_top[1])
+    assert _right_margin_is_bar(portrait, y0=p_bot[0], y1=p_bot[1])
+    assert _right_margin_is_bar(landscape, y0=l_top[0], y1=l_top[1])
+    assert _right_margin_is_bar(landscape, y0=l_bot[0], y1=l_bot[1])
     from PIL import ImageDraw
 
     probe = ImageDraw.Draw(landscape)
     title_font = _font(max(15, min(28, 540 // 22)))
     glyph = probe.textbbox((0, 0), "Hg", font=title_font)
     assert text_line_step(probe, title_font, minimum=18) >= (glyph[3] - glyph[1])
+
+
+def test_harbor_lamp_portrait_fixture_wraps_and_shows_a_lamp():
+    fx = FIXTURES["social_media_video"]
+    title = fx["title"]
+    caption = fx["captions"][0]
+    cta = fx["cta"]
+    from PIL import Image, ImageDraw
+
+    probe = ImageDraw.Draw(Image.new("RGB", (540, 40)))
+    usable = 540 - 2 * max(14, 540 // 36) - 4
+    title_lines = wrap_text_to_width(probe, title, _font(max(15, min(28, 960 // 22))), usable, 2)
+    shot_lines = wrap_text_to_width(
+        probe,
+        "Shot 1/6 · original puppet keyframes",
+        _font(max(12, 960 // 30)),
+        usable,
+        2,
+    )
+    cta_lines = wrap_text_to_width(probe, cta, _font(max(12, min(20, 960 // 28))), usable, 2)
+    assert "evening glow" in " ".join(title_lines)
+    assert "keyframes" in " ".join(shot_lines)
+    assert not any(line.endswith("…") or line.endswith("...") for line in shot_lines)
+    assert "not a live offer" in " ".join(cta_lines)
+    with_lamp = draw_motion_frame(
+        width=540,
+        height=960,
+        palette=fx["palette"],
+        title=title,
+        caption=caption,
+        cta=cta,
+        characters=fx["characters"],
+        t=2.0,
+        duration=45.0,
+        shot_index=0,
+        shot_count=6,
+        fade=1.0,
+        mouth=0.3,
+    )
+    no_lamp = draw_motion_frame(
+        width=540,
+        height=960,
+        palette=fx["palette"],
+        title="Harbor Shop Co — evening glow",
+        caption=caption,
+        cta="Visit harborshop.example — fictional brand, not a live offer",
+        characters=fx["characters"],
+        t=2.0,
+        duration=45.0,
+        shot_index=0,
+        shot_count=6,
+        fade=1.0,
+        mouth=0.3,
+    )
+    top = _bar_band(with_lamp, from_top=True)
+    bot = _bar_band(with_lamp, from_top=False)
+    assert _right_margin_is_bar(with_lamp, y0=top[0], y1=top[1])
+    assert _right_margin_is_bar(with_lamp, y0=bot[0], y1=bot[1])
+    changed = 0
+    brassish = 0
+    for y in range(int(960 * 0.35), int(960 * 0.72)):
+        for x in range(int(540 * 0.62), int(540 * 0.92)):
+            a = with_lamp.getpixel((x, y))
+            b = no_lamp.getpixel((x, y))
+            if a != b:
+                changed += 1
+            if abs(a[0] - 196) < 28 and abs(a[1] - 140) < 36 and abs(a[2] - 64) < 36:
+                brassish += 1
+    assert changed > 80
+    assert brassish > 20
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg required")
+def test_portrait_output_frames_keep_text_inside_safe_margin(tmp_path: Path):
+    fx = FIXTURES["social_media_video"]
+    output = tmp_path / "portrait-regression.mp4"
+    encode_motion_video(
+        output=output,
+        seconds=1.5,
+        width=540,
+        height=960,
+        palette=fx["palette"],
+        title=fx["title"],
+        characters=fx["characters"],
+        captions=[(0.0, 1.5, fx["captions"][0])],
+        audio_path=None,
+        cta=fx["cta"],
+        fps=8,
+        replace=True,
+    )
+    frame_dir = tmp_path / "frames"
+    frame_dir.mkdir()
+    import subprocess
+
+    extracted = frame_dir / "t04.png"
+    result = subprocess.run(
+        ["ffmpeg", "-y", "-ss", "0.4", "-i", str(output), "-frames:v", "1", str(extracted)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0 and extracted.is_file()
+    from PIL import Image
+
+    image = Image.open(extracted).convert("RGB")
+    assert image.size == (540, 960)
+    top = _bar_band(image, from_top=True)
+    bot = _bar_band(image, from_top=False)
+    assert top[1] > 40
+    assert bot[0] < 960 - 40
+    assert _right_margin_is_bar(image, y0=top[0], y1=top[1])
+    assert _right_margin_is_bar(image, y0=bot[0], y1=bot[1])
+    detect = subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-i",
+            str(output),
+            "-vf",
+            "blackdetect=d=0.05:pic_th=0.90:pix_th=0.10",
+            "-an",
+            "-f",
+            "null",
+            "-",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert "black_start" not in (detect.stderr or "")
 
 
 @pytest.mark.skipif(not HAS_ESPEAK, reason="espeak-ng required for timed cues")

@@ -581,12 +581,18 @@
       setStatus("No private file is ready yet. Use Prepare private download first.");
       return Promise.resolve();
     }
-    if (action === "resume_or_export") {
+    if (action === "resume_or_export" || action === "resume") {
       var existing = ((lastState && lastState.artifacts) || []).find(function (row) { return row && row.name; });
-      if (existing) return downloadArtifact(existing);
+      if (existing) {
+        if (action === "resume") return runAction("export_deliverable", {});
+        return downloadArtifact(existing);
+      }
+      if ((lastState && lastState.stage) === "approved_render") {
+        return runAction("start_local_preview", {});
+      }
       return runAction("export_deliverable", {});
     }
-    if (action === "resume" || action === "poll_status") {
+    if (action === "poll_status") {
       schedulePoll();
       return restoreOrStatus(requestGeneration);
     }

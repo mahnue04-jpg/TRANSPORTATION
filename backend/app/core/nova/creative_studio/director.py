@@ -1029,13 +1029,17 @@ class CreativeDirector:
             return {"ok": True, "message": "Cancelled. Accepted files were kept."}
         if action == "pause":
             session["status"] = "paused"
-            session["next_action"] = "resume"
             if session.get("stage") == "rendering":
                 has_file = any(
                     row.get("path") or row.get("name") or row.get("filename")
                     for row in session.get("artifacts") or []
                 )
                 session["stage"] = "review_revise" if has_file else "approved_render"
+            has_file = any(
+                row.get("path") or row.get("name") or row.get("filename")
+                for row in session.get("artifacts") or []
+            )
+            session["next_action"] = "resume_or_export" if has_file else "start_local_preview"
             session["stage_board"] = _stage_board(session["stage"])
             return {"ok": True, "message": "Paused. Refresh or sign in again to resume this project."}
         if action == "back":
@@ -1393,7 +1397,7 @@ class CreativeDirector:
         except Exception as exc:
             with _session_lock(owner_id, session_id):
                 session = self._session_or_404(owner_id, session_id)
-                if self._preview_is_current(session, working):
+                if self._preview_is_current(session, working) and session.get("status") == "in_progress":
                     if not self._mark_preview_cancelled(session, owner_id, session_id):
                         self._mark_preview_failed(session)
                     self.store.save(session)
@@ -1434,20 +1438,32 @@ class CreativeDirector:
             elif stale:
                 pass
             elif session.get("status") == "paused":
-                if artifacts:
-                    session.setdefault("artifacts", []).extend(artifacts)
-                if session.get("stage") == "rendering":
+                if plan_changed:
+                    result = {
+                        "ok": True,
+                        "message": "Paused. Later edits were kept.",
+                        "artifacts": session.get("artifacts") or [],
+                    }
+                else:
+                    if artifacts:
+                        session.setdefault("artifacts", []).extend(artifacts)
                     has_file = any(
                         row.get("path") or row.get("name") or row.get("filename")
                         for row in session.get("artifacts") or []
                     )
-                    session["stage"] = "review_revise" if has_file else "approved_render"
-                session["next_action"] = "resume"
-                result = {
-                    "ok": True,
-                    "message": "Paused. Accepted files were kept.",
-                    "artifacts": session.get("artifacts") or [],
-                }
+                    if has_file:
+                        session["stage"] = "review_revise"
+                        session["status"] = "in_progress"
+                        session["next_action"] = "export_deliverable"
+                    else:
+                        if session.get("stage") == "rendering":
+                            session["stage"] = "approved_render"
+                        session["next_action"] = "start_local_preview"
+                    result = {
+                        "ok": True,
+                        "message": "Paused. Accepted files were kept." if has_file else "Paused. Start the local preview when you are ready.",
+                        "artifacts": session.get("artifacts") or [],
+                    }
             elif plan_changed or session.get("stage") != "rendering":
                 result = {
                     "ok": True,
@@ -1478,13 +1494,18 @@ class CreativeDirector:
             return presented
 
     def _preview_is_current(self, session: dict[str, Any], working: dict[str, Any]) -> bool:
-        return int(session.get("preview_epoch") or 0) == int(working.get("preview_epoch") or 0)
+        if int(session.get("preview_epoch") or 0) != int(working.get("preview_epoch") or 0):
+            return False
+        if int(session.get("plan_version") or 0) != int(working.get("plan_version") or 0):
+            return False
+        return True
 
     def _mark_preview_failed(self, session: dict[str, Any]) -> None:
+        if session.get("stage") != "rendering" or session.get("status") != "in_progress":
+            return
         session["status"] = "failed"
         session["next_action"] = "start_local_preview"
-        if session.get("stage") == "rendering":
-            session["stage"] = "approved_render"
+        session["stage"] = "approved_render"
         session["stage_board"] = _stage_board(session["stage"], failed=session["stage"])
 
     def _mark_preview_cancelled(self, session: dict[str, Any], owner_id: str, session_id: str) -> bool:

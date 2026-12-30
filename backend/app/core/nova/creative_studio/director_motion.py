@@ -362,6 +362,34 @@ def _shot_count(duration: float) -> int:
     return 6
 
 
+def _draw_lamp(
+    draw: ImageDraw.ImageDraw,
+    *,
+    width: int,
+    ground_y: int,
+    t: float,
+    pan: int,
+    cam_y: int,
+) -> None:
+    """Original geometric brass lantern — not photoreal, not a traced asset."""
+    sway = int(6 * math.sin(t * 1.1))
+    lx = int(width * 0.78) + pan + sway
+    ly = ground_y - int(width * 0.02) + cam_y
+    pole_h = max(70, width // 6)
+    brass = (196, 140, 64)
+    dark = (92, 62, 28)
+    glow = (244, 213, 141)
+    draw.rectangle((lx - 4, ly - pole_h, lx + 4, ly + 8), fill=dark)
+    bowl_top = ly - pole_h - 28
+    draw.polygon(
+        [(lx - 22, bowl_top + 36), (lx - 16, bowl_top), (lx + 16, bowl_top), (lx + 22, bowl_top + 36)],
+        fill=brass,
+    )
+    draw.ellipse((lx - 18, bowl_top + 10, lx + 18, bowl_top + 40), fill=glow)
+    draw.arc((lx - 20, bowl_top - 18, lx + 20, bowl_top + 10), 200, 340, fill=brass, width=4)
+    draw.rectangle((lx - 8, bowl_top - 6, lx + 8, bowl_top + 4), fill=dark)
+
+
 def _draw_character(
     draw: ImageDraw.ImageDraw,
     *,
@@ -467,8 +495,10 @@ def draw_motion_frame(
         )
         name = str(character.get("name") or f"Cast {index + 1}")[:16]
         draw.text((cx - scale, cy + int(scale * 0.55)), name, fill=(250, 248, 242), font=_font(max(12, height // 32)))
-    margin = max(12, width // 40)
-    usable = max(40, width - margin * 2)
+    if "lamp" in title.lower():
+        _draw_lamp(draw, width=width, ground_y=ground_y, t=t, pan=pan, cam_y=cam_y)
+    margin = max(14, width // 36)
+    usable = max(40, width - margin * 2 - 4)
     title_font = _font(max(15, min(28, height // 22)))
     shot_font = _font(max(12, height // 30))
     extras_font = _font(max(12, height // 32))
@@ -480,7 +510,7 @@ def draw_motion_frame(
         f"Shot {shot_index + 1}/{shot_count} · original puppet keyframes",
         shot_font,
         usable,
-        1,
+        2,
     )
     extras_line = extras_overlay_text(extras, width=width)
     extras_lines = wrap_text_to_width(draw, extras_line, extras_font, usable, 1) if extras_line else []
@@ -587,6 +617,10 @@ def encode_motion_video(
             "23",
             "-pix_fmt",
             "yuv420p",
+            "-g",
+            str(rate),
+            "-keyint_min",
+            str(rate),
             "-movflags",
             "+faststart",
         ]
@@ -613,6 +647,8 @@ def encode_motion_video(
                     fade = local / edge
                 elif local > shot_len - edge:
                     fade = max(0.0, (shot_len - local) / edge)
+                # Never deliver a full-black frame at shot or chapter opens.
+                fade = max(0.55, min(1.0, fade))
                 speaking = False
                 for start, end, _text in captions:
                     if start <= t < end:

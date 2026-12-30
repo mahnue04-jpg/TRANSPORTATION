@@ -381,6 +381,137 @@ def concat_videos(parts: list[Path], output: Path, *, work: Path, replace: bool 
     return probe_media(output)
 
 
+def _keyframe_times(path: Path) -> list[float]:
+    ffprobe = _ffprobe()
+    if not ffprobe:
+        return []
+    result = subprocess.run(
+        [
+            ffprobe,
+            "-v",
+            "error",
+            "-skip_frame",
+            "nokey",
+            "-select_streams",
+            "v",
+            "-show_entries",
+            "frame=pts_time",
+            "-of",
+            "csv=p=0",
+            str(path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    times: list[float] = []
+    for line in result.stdout.splitlines():
+        token = line.strip().split(",")[0].strip()
+        if not token:
+            continue
+        try:
+            times.append(float(token))
+        except ValueError:
+            continue
+    return times
+
+
+def repair_chapter_open_seams(parts: list[Path], output: Path, *, work: Path, replace: bool = False) -> dict[str, Any]:
+    """Replace a later chapter's opening full-black frame with a hold of the next live frame.
+
+    Re-encodes only the opening GOP of chapters after the first. Audio is copied
+    on the same clock so duration stays aligned. Not a full long-form re-render.
+    """
+    if len(parts) < 2:
+        return concat_videos(parts, output, work=work, replace=replace)
+    ffmpeg = _ffmpeg()
+    work.mkdir(parents=True, exist_ok=True)
+    repaired: list[Path] = []
+    frame_dur = 0.125
+    for index, part in enumerate(parts):
+        if index == 0:
+            repaired.append(part)
+            continue
+        keys = _keyframe_times(part)
+        gop_end = keys[1] if len(keys) > 1 else 1.0
+        if gop_end <= frame_dur:
+            repaired.append(part)
+            continue
+        head = work / f"open-{index:02d}.mp4"
+        tail = work / f"rest-{index:02d}.mp4"
+        joined_part = work / f"repaired-{index:02d}.mp4"
+        head_run = subprocess.run(
+            [
+                ffmpeg,
+                "-y",
+                "-i",
+                str(part),
+                "-filter_complex",
+                f"[0:v]select='gte(n,1)',setpts=PTS-STARTPTS,tpad=start_mode=clone:start_duration={frame_dur:.3f}[v]",
+                "-map",
+                "[v]",
+                "-map",
+                "0:a?",
+                "-t",
+                f"{gop_end:.3f}",
+                "-r",
+                "8",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "23",
+                "-pix_fmt",
+                "yuv420p",
+                "-g",
+                "8",
+                "-keyint_min",
+                "8",
+                "-video_track_timescale",
+                "16384",
+                "-c:a",
+                "aac",
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                "-b:a",
+                "128k",
+                str(head),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if head_run.returncode != 0 or not head.is_file():
+            raise DirectorMediaError("SEAM_REPAIR_FAILED", (head_run.stderr or "opening GOP rewrite failed")[-800:])
+        tail_run = subprocess.run(
+            [
+                ffmpeg,
+                "-y",
+                "-ss",
+                f"{gop_end:.3f}",
+                "-i",
+                str(part),
+                "-c",
+                "copy",
+                str(tail),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if tail_run.returncode != 0 or not tail.is_file():
+            raise DirectorMediaError("SEAM_REPAIR_FAILED", (tail_run.stderr or "chapter tail copy failed")[-800:])
+        concat_videos([head, tail], joined_part, work=work / f"join-{index:02d}", replace=True)
+        repaired.append(joined_part)
+    return concat_videos(repaired, output, work=work / "final", replace=replace)
+
+
 def wav_duration_seconds(path: Path) -> float:
     """Measured WAV clock from the file itself. Never a hardcoded program length."""
     if not path.is_file():

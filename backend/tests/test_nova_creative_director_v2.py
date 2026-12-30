@@ -997,8 +997,9 @@ def test_pause_during_preview_leaves_rendering(monkeypatch):
     worker.join(10)
     assert errors == []
     final = director.get_session("owner-a", session["id"])
-    assert final["status"] == "paused"
-    assert final["stage"] != "rendering"
+    assert final["status"] == "in_progress"
+    assert final["stage"] == "review_revise"
+    assert final["next_action"] == "export_deliverable"
     assert any(row.get("name") == "preview.mp4" for row in final.get("artifacts") or [])
 
 
@@ -1043,6 +1044,51 @@ def test_failed_preview_leaves_rendering_and_allows_retry_path(monkeypatch):
     assert final["status"] == "failed"
     assert final["stage"] != "rendering"
     assert final["next_action"] == "start_local_preview"
+
+
+def test_failed_preview_does_not_overwrite_later_back(monkeypatch):
+    import threading
+
+    import app.core.nova.creative_studio.director_acceptance as acceptance
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_render(session, root, **kwargs):
+        started.set()
+        assert release.wait(5)
+        raise RuntimeError("encode failed")
+
+    monkeypatch.setattr(acceptance, "render_category_preview", fake_render)
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session, approved = _harbor_ready_for_preview(director)
+    errors: list[BaseException] = []
+
+    def run_preview() -> None:
+        try:
+            director.apply_action(
+                "owner-a",
+                session["id"],
+                "start_local_preview",
+                {},
+                approval_id=approved["approval"]["id"],
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    worker = threading.Thread(target=run_preview)
+    worker.start()
+    assert started.wait(5)
+    backed = director.apply_action("owner-a", session["id"], "back", {})
+    assert backed["stage"] != "rendering"
+    kept_stage = backed["stage"]
+    release.set()
+    worker.join(10)
+    assert errors
+    final = director.get_session("owner-a", session["id"])
+    assert final["stage"] == kept_stage
+    assert final["status"] == "active"
 
 
 def test_guidance_uses_plain_language_and_back_retry_cancel():
