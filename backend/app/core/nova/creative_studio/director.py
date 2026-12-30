@@ -355,6 +355,27 @@ def _cancel_flag(owner_id: str, session_id: str) -> threading.Event:
         return flag
 
 
+def _file_artifact_basename(row: dict[str, Any]) -> str:
+    return Path(str(row.get("path") or row.get("name") or row.get("filename") or "")).name
+
+
+def _merge_file_artifacts(session: dict[str, Any], incoming: list[dict[str, Any]] | None) -> None:
+    """Keep the latest file for each basename so re-preview downloads the new cut."""
+    rows = [row for row in incoming or [] if row]
+    if not rows:
+        return
+    names = {_file_artifact_basename(row) for row in rows}
+    names.discard("")
+    kept: list[dict[str, Any]] = []
+    for row in session.get("artifacts") or []:
+        name = _file_artifact_basename(row)
+        if name and name in names and (row.get("path") or row.get("filename")):
+            continue
+        kept.append(row)
+    kept.extend(rows)
+    session["artifacts"] = kept
+
+
 class DirectorError(Exception):
     def __init__(self, code: str, message: str, *, http_status: int = 400):
         super().__init__(message)
@@ -897,7 +918,7 @@ class CreativeDirector:
         session = self._session_or_404(owner_id, session_id)
         session_root = isolated_root().resolve()
         media_root = isolated_media_root().resolve()
-        for row in session.get("artifacts") or []:
+        for row in reversed(session.get("artifacts") or []):
             candidate = Path(str(row.get("path") or ""))
             if candidate.name != name:
                 continue
@@ -1423,7 +1444,7 @@ class CreativeDirector:
                     "artifacts": session.get("artifacts") or [],
                 }
             elif (_cancel_flag(owner_id, session_id).is_set() or session.get("status") == "cancelled") and artifacts:
-                session.setdefault("artifacts", []).extend(artifacts)
+                _merge_file_artifacts(session, artifacts)
             if not stale:
                 cancelled = self._mark_preview_cancelled(session, owner_id, session_id)
             else:
@@ -1445,7 +1466,7 @@ class CreativeDirector:
                     }
                 else:
                     if artifacts:
-                        session.setdefault("artifacts", []).extend(artifacts)
+                        _merge_file_artifacts(session, artifacts)
                     has_file = any(
                         row.get("path") or row.get("name") or row.get("filename")
                         for row in session.get("artifacts") or []
@@ -1470,7 +1491,7 @@ class CreativeDirector:
                     "artifacts": session.get("artifacts") or [],
                 }
             else:
-                session.setdefault("artifacts", []).extend(artifacts)
+                _merge_file_artifacts(session, artifacts)
                 session["stage"] = "review_revise"
                 session["next_action"] = "export_deliverable"
                 session["status"] = "in_progress"
@@ -1536,7 +1557,7 @@ class CreativeDirector:
         if session.get("category") == "movie":
             kwargs["longform_seconds"] = movie_preview_seconds()
         result = render_category_preview(session, isolated_media_root(), **kwargs)
-        session.setdefault("artifacts", []).extend(result.get("artifacts") or [])
+        _merge_file_artifacts(session, result.get("artifacts") or [])
         owner_id = str(session.get("owner_id") or "")
         session_id = str(session.get("id") or "")
         cancelled = bool(owner_id and session_id and _cancel_flag(owner_id, session_id).is_set())

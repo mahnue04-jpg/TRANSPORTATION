@@ -666,6 +666,76 @@ def test_cancelled_preview_restart_writes_a_new_acceptance_dir():
     assert b.name == "acceptance-2"
 
 
+def test_artifact_file_prefers_the_later_same_named_preview():
+    from app.core.nova.creative_studio.director_isolated import isolated_media_root
+
+    director = CreativeDirector()
+    session = director.create_session(
+        "owner-a",
+        prompt="Make a vertical video for Harbor Lamp Co, a fictional lantern shop.",
+        category="social_media_video",
+        mode="guided",
+    )
+    media = isolated_media_root() / "owner-a" / session["id"]
+    older = media / "acceptance-1" / "A01-harbor-lamp-social.mp4"
+    newer = media / "acceptance-2" / "A01-harbor-lamp-social.mp4"
+    older.parent.mkdir(parents=True, exist_ok=True)
+    newer.parent.mkdir(parents=True, exist_ok=True)
+    older.write_bytes(b"older-cut")
+    newer.write_bytes(b"later-cut")
+    raw = director.store.get("owner-a", session["id"])
+    assert raw is not None
+    raw["artifacts"] = [
+        {"kind": "video", "name": older.name, "path": str(older)},
+        {"kind": "video", "name": newer.name, "path": str(newer)},
+    ]
+    director.store.save(raw)
+    path = director.artifact_file("owner-a", session["id"], older.name)
+    assert path.resolve() == newer.resolve()
+    assert path.read_bytes() == b"later-cut"
+
+
+def test_repreview_private_download_serves_the_later_cut(monkeypatch):
+    import app.core.nova.creative_studio.director_acceptance as acceptance
+    from app.core.nova.creative_studio.director_acceptance import _category_work
+
+    def fake_render(session, root, **kwargs):
+        work = _category_work(root, session)
+        path = work / "A01-harbor-lamp-social.mp4"
+        path.write_bytes(f"cut-{session.get('preview_epoch')}".encode())
+        return {
+            "ok": True,
+            "message": "preview",
+            "artifacts": [{"name": path.name, "kind": "video", "path": str(path)}],
+        }
+
+    monkeypatch.setattr(acceptance, "render_category_preview", fake_render)
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session, approved = _harbor_ready_for_preview(director)
+    first = director.apply_action(
+        "owner-a",
+        session["id"],
+        "start_local_preview",
+        {},
+        approval_id=approved["approval"]["id"],
+    )
+    assert first["stage"] == "review_revise"
+    second = director.apply_action(
+        "owner-a",
+        session["id"],
+        "start_local_preview",
+        {},
+        approval_id=approved["approval"]["id"],
+    )
+    named = [row.get("name") for row in second.get("artifacts") or [] if row.get("path")]
+    assert named.count("A01-harbor-lamp-social.mp4") == 1
+    path = director.artifact_file("owner-a", session["id"], "A01-harbor-lamp-social.mp4")
+    assert path.read_bytes() == b"cut-2"
+    public = next(row for row in second["artifacts"] if row.get("name") == "A01-harbor-lamp-social.mp4")
+    assert public["download"].endswith("/A01-harbor-lamp-social.mp4")
+
+
 def test_second_preview_while_rendering_does_not_start_another_encode(monkeypatch):
     import threading
 
