@@ -156,6 +156,34 @@ def test_longform_resume_does_not_redo_verified_chapters(tmp_path):
 
 
 @pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_six_chapter_puppet_join_keeps_planned_duration(tmp_path):
+    from app.core.nova.creative_studio.director_media import probe_media
+
+    work = tmp_path / "longform-six"
+    result = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=12,
+        chapter_count=6,
+        width=640,
+        height=360,
+        resume=True,
+    )
+    joined = Path(result["output"]["path"])
+    assert joined.is_file()
+    probe = probe_media(joined)
+    duration = float(probe.get("duration_seconds") or 0)
+    video_seconds = float((probe.get("video") or {}).get("duration") or duration)
+    audio_seconds = float((probe.get("audio") or {}).get("duration") or duration)
+    assert abs(duration - 12) <= 0.75
+    assert abs(video_seconds - 12) <= 0.75
+    assert abs(audio_seconds - 12) <= 0.75
+    assert abs(video_seconds - audio_seconds) <= 0.5
+    assert result["manifest"]["status"] == "joined"
+    assert len(result["manifest"]["chapters"]) == 6
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
 def test_longform_rebuilds_when_title_changes(tmp_path):
     work = tmp_path / "longform-title"
     first = render_or_resume_longform(

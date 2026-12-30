@@ -713,3 +713,73 @@ def test_repair_chapter_open_seams_replaces_black_opener(tmp_path: Path, fps: in
     mean = tuple(sum(channel) / len(samples) for channel in zip(*samples))
     assert mean[2] > 80
     assert mean[0] < 80
+    from app.core.nova.creative_studio.director_media import probe_media
+
+    joined_probe = probe_media(joined)
+    part_seconds = float(probe_media(part1).get("duration_seconds") or 0) + float(
+        probe_media(part2).get("duration_seconds") or 0
+    )
+    assert abs(float(joined_probe.get("duration_seconds") or 0) - part_seconds) <= 0.35
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg required")
+def test_live_chapter_opener_is_not_rewritten(tmp_path: Path):
+    import subprocess
+
+    from PIL import Image
+
+    from app.core.nova.creative_studio.director_media import probe_media, repair_chapter_open_seams
+
+    part1 = tmp_path / "live1.mp4"
+    part2 = tmp_path / "live2.mp4"
+    joined = tmp_path / "live-joined.mp4"
+
+    def _color(path: Path, color: str) -> None:
+        result = subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c={color}:s=320x180:d=1:r=10",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-g",
+                "10",
+                "-keyint_min",
+                "10",
+                str(path),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 0 and path.is_file()
+
+    _color(part1, "red")
+    _color(part2, "blue")
+    repair_chapter_open_seams([part1, part2], joined, work=tmp_path / "live-join", replace=True)
+    assert joined.is_file()
+    assert not (tmp_path / "live-join" / "repaired-01.mp4").exists()
+    frame = tmp_path / "live-open.png"
+    extract = subprocess.run(
+        ["ffmpeg", "-y", "-ss", "1.05", "-i", str(joined), "-frames:v", "1", str(frame)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert extract.returncode == 0 and frame.is_file()
+    image = Image.open(frame).convert("RGB")
+    px = image.load()
+    width, height = image.size
+    samples = [px[x, y] for y in range(height) for x in range(width)]
+    mean = tuple(sum(channel) / len(samples) for channel in zip(*samples))
+    assert mean[2] > 80
+    assert mean[0] < 80
+    joined_probe = probe_media(joined)
+    assert abs(float(joined_probe.get("duration_seconds") or 0) - 2.0) <= 0.35
