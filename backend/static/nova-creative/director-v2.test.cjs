@@ -29,6 +29,7 @@ test("director script talks only to the flagged v2 API", () => {
   assert.match(html, /id="director-v2-artifacts"/);
   assert.match(js, /\/artifacts\//);
   assert.match(js, /downloadArtifact/);
+  assert.match(js, /setTimeout\(function \(\) \{\s*URL\.revokeObjectURL\(url\);/);
   assert.doesNotMatch(js, /openai/i);
   assert.doesNotMatch(js, /magical forest/i);
 });

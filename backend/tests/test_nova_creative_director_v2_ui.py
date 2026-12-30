@@ -56,6 +56,8 @@ def test_director_panel_is_present_but_hidden_by_default():
     assert 'id="director-v2-artifacts"' in HTML
     assert "/artifacts/" in JS
     assert "downloadArtifact" in JS
+    assert "setTimeout" in JS and "revokeObjectURL" in JS
+    assert "link.click();\n    link.remove();\n    URL.revokeObjectURL" not in JS
     assert 'action === "download" || action === "resume_or_export"' not in JS
     assert "Not live model intelligence" in HTML
     assert "Live AI BLOCKED" in HTML
