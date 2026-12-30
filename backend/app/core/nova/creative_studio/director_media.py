@@ -696,6 +696,37 @@ def fit_wav_duration(source: Path, output: Path, *, seconds: float) -> Path:
     return output
 
 
+def loop_wav_duration(source: Path, output: Path, *, seconds: float) -> Path:
+    """Repeat a short original bed so a chapter keeps audible score for its full clock."""
+    duration = float(seconds)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg = _ffmpeg()
+    result = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-stream_loop",
+            "-1",
+            "-i",
+            str(source),
+            "-t",
+            f"{duration:.3f}",
+            "-ar",
+            "24000",
+            "-ac",
+            "1",
+            str(output),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=max(90, int(duration) + 30),
+    )
+    if result.returncode != 0 or not output.is_file():
+        raise DirectorMediaError("AUDIO_LOOP_FAILED", (result.stderr or "ffmpeg loop failed")[-400:])
+    return output
+
+
 def mix_score_and_speech(speech: Path, score: Path, output: Path) -> Path:
     """Duck original score under local speech for the measured score clock.
 

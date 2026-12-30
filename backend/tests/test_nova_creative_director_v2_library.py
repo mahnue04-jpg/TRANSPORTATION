@@ -427,6 +427,50 @@ def test_imported_footage_encode_and_six_chapter_join_honor_plan(tmp_path: Path)
     assert len(joined["manifest"]["chapters"]) == 6
 
 
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for imported score continuity")
+def test_short_imported_movie_score_stays_audible_across_chapter(tmp_path: Path):
+    import subprocess
+
+    from app.core.nova.creative_studio.director_longform import render_or_resume_longform
+    from app.core.nova.creative_studio.director_media import write_score_wav
+
+    still = tmp_path / "lantern-map.png"
+    write_fictional_product_still(still, kind="lamp", title="Lantern Cartographers")
+    footage = tmp_path / "lantern-walk.mp4"
+    write_fictional_footage(footage, still=still, seconds=1.2)
+    bed = tmp_path / "bed.wav"
+    write_score_wav(bed, seconds=2.0, mood="warm", genre="cinematic")
+    joined = render_or_resume_longform(
+        tmp_path / "movie-audio",
+        title="The Lantern Cartographers",
+        total_seconds=12.0,
+        chapter_count=6,
+        width=640,
+        height=360,
+        imported_still=still,
+        imported_footage=footage,
+        imported_audio=bed,
+        quality_class="user_imported",
+    )
+    output = Path(joined["output"]["path"])
+    assert output.is_file()
+    for stamp in ("0.4", "3.2", "7.4", "10.6"):
+        measured = subprocess.run(
+            ["ffmpeg", "-ss", stamp, "-t", "0.6", "-i", str(output), "-af", "volumedetect", "-f", "null", "-"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        mean = next(
+            (line for line in (measured.stderr or "").splitlines() if "mean_volume" in line),
+            "",
+        )
+        assert mean, measured.stderr[-400:]
+        value = float(mean.split("mean_volume:")[1].split("dB")[0].strip())
+        assert value > -60.0, f"movie audio dropped out at {stamp}s: {mean}"
+
+
 def test_import_after_review_does_not_rewind_stage(tmp_path: Path):
     director = CreativeDirector()
     session, _approved = _ready(director, category="business_commercial", title="Northwind Kettle — morning boil")
