@@ -96,7 +96,7 @@ A07 ZIP members (full-duration package): `brand-brief.txt`, `caption/A01-harbor-
 
 | Suite | Result |
 |---|---|
-| `tests/test_nova_creative_director_v2.py` + `_http.py` + `_ui.py` + `_acceptance.py` | **39 passed** (Bugbot round 3; 35.67s) |
+| `tests/test_nova_creative_director_v2.py` + `_http.py` + `_ui.py` + `_acceptance.py` | **40 passed** (Bugbot round 4; 42.52s) |
 | `node --test static/nova-creative/director-v2.test.cjs` | **3 passed** |
 | `tests/test_nova_creative_movie_studio.py` + `tests/test_nova_creative_v3_unified.py` | **54 passed** (legacy subset, `--maxfail=5`) |
 | Human A/V review of illustrated still+score quality | **NOT RUN** |
@@ -153,3 +153,7 @@ Review comments on `05244cf8` addressed on this branch:
 - Missing Studio projects (`NOT_FOUND`) are recreated; other update failures return `STUDIO_UPDATE_FAILED` instead of a false success.
 - Long-form `plan_key` includes character colors, width, and height. Joined output stores that fingerprint and is not resumed when it does not match.
 - Default story (180s) and music (210s) plans overlay onto preview duration instead of the shorter fixture lengths.
+
+## 12. Bugbot round 4 (this turn)
+
+- A plan change now clears persisted chapters as well as `joined`, and each verified chapter stores `plan_key`. A retry after a failed rebuild cannot reuse stills from the previous color or resolution.

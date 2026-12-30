@@ -218,6 +218,35 @@ def test_stale_joined_output_is_not_resumed_after_plan_key_rewrite(tmp_path):
     assert resumed["output"]["sha256"] != old_sha
 
 
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_stale_chapters_are_not_resumed_after_plan_key_rewrite(tmp_path):
+    work = tmp_path / "longform-stale-chapters"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+        characters=[{"name": "Wren Solace", "color": [200, 148, 84]}],
+    )
+    old_sha = first["manifest"]["chapters"][0]["sha256"]
+    manifest = load_manifest(work)
+    rewritten = dict(manifest.get("plan_key") or {})
+    rewritten["characters"] = [{"name": "Wren Solace", "color": [84, 116, 148]}]
+    manifest["plan_key"] = rewritten
+    save_manifest(work, manifest)
+    retried = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+        characters=[{"name": "Wren Solace", "color": [84, 116, 148]}],
+    )
+    assert retried["manifest"]["chapters"][0]["sha256"] != old_sha
+    assert retried["manifest"]["chapters"][0].get("plan_key") == rewritten
+
+
 def test_movie_preview_defaults_to_short_not_1800():
     assert movie_preview_seconds() <= 30
     assert movie_preview_seconds() < 1800

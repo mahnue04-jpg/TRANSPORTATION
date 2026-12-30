@@ -129,7 +129,9 @@ def render_or_resume_longform(
     same_plan = bool(resume and manifest.get("plan_key") == plan_key)
     if not same_plan:
         manifest["joined"] = None
+        manifest["chapters"] = []
         manifest["plan_key"] = plan_key
+        manifest["status"] = "planned"
         if resume:
             save_manifest(work, manifest)
     planned = plan_chapters(
@@ -152,6 +154,7 @@ def render_or_resume_longform(
             and previous.get("sha256") == sha256_file(video_path)
             and abs(float(previous.get("duration_seconds") or 0) - float(spec["duration_seconds"])) <= 0.05
             and previous.get("title") == spec["title"]
+            and previous.get("plan_key") == plan_key
         ):
             chapters_out.append(previous)
             continue
@@ -198,6 +201,7 @@ def render_or_resume_longform(
             "sha256": encoded["sha256"],
             "size_bytes": encoded["size_bytes"],
             "probe": encoded,
+            "plan_key": plan_key,
         }
         chapters_out.append(verified)
         manifest["plan_key"] = plan_key
