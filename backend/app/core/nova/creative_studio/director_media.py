@@ -1,0 +1,417 @@
+"""Local original illustrated media helpers for Director V2.
+
+PIL artwork and ffmpeg assembly only. No paid providers, no private media,
+no Magical Forest Adventure assets, no copyrighted reconstruction.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import shutil
+import struct
+import subprocess
+import wave
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageDraw, ImageFont
+
+from app.core.nova.creative_studio.director_protect import assert_fixture_is_original
+from app.core.nova.creative_studio.soundtrack import SoundtrackError, write_original_score, write_synthetic_tone_wav
+
+FONT_PATH = Path(__file__).resolve().parent / "fonts" / "DejaVuSans.ttf"
+MAX_SCORE_SECONDS = 120.0
+
+
+class DirectorMediaError(RuntimeError):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _ffmpeg() -> str:
+    from app.core.nova.creative_studio.soundtrack import _ffmpeg as soundtrack_ffmpeg
+
+    return soundtrack_ffmpeg()
+
+
+def _ffprobe() -> str | None:
+    return shutil.which("ffprobe")
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_font(size: int) -> ImageFont.ImageFont:
+    if FONT_PATH.is_file():
+        return ImageFont.truetype(str(FONT_PATH), size=size)
+    return ImageFont.load_default()
+
+
+def draw_original_scene(
+    path: Path,
+    *,
+    width: int,
+    height: int,
+    palette: tuple[tuple[int, int, int], tuple[int, int, int]],
+    title: str,
+    subtitle: str,
+    characters: list[dict[str, Any]] | None = None,
+    badge: str = "",
+) -> Path:
+    assert_fixture_is_original(title, subtitle, badge, json.dumps(characters or []))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image = Image.new("RGB", (width, height), palette[0])
+    draw = ImageDraw.Draw(image)
+    for y in range(height):
+        mix = y / max(1, height - 1)
+        color = tuple(int(palette[0][i] * (1 - mix) + palette[1][i] * mix) for i in range(3))
+        draw.line((0, y, width, y), fill=color)
+    # Original geometric set pieces — not traced from private artwork.
+    draw.ellipse((width * 0.62, -height * 0.12, width * 1.05, height * 0.38), fill=(255, 236, 180))
+    draw.rectangle((0, int(height * 0.72), width, height), fill=(52, 48, 42))
+    for index, character in enumerate(characters or []):
+        cx = int(width * (0.22 + 0.28 * (index % 3)))
+        cy = int(height * (0.58 if height >= width else 0.62))
+        radius = int(min(width, height) * 0.11)
+        fill = tuple(int(v) for v in character.get("color") or (80, 120, 160))
+        draw.ellipse((cx - radius, cy - int(radius * 1.6), cx + radius, cy + int(radius * 0.2)), fill=fill)
+        draw.ellipse((cx - int(radius * 0.55), cy - int(radius * 2.15), cx + int(radius * 0.55), cy - int(radius * 1.05)), fill=fill)
+        name = str(character.get("name") or f"Cast {index + 1}")
+        draw.text((cx - radius, cy + int(radius * 0.25)), name[:18], fill=(250, 248, 242), font=load_font(max(14, height // 28)))
+    title_font = load_font(max(22, min(width, height) // 16))
+    sub_font = load_font(max(16, min(width, height) // 24))
+    draw.rectangle((24, 24, width - 24, 24 + max(90, height // 7)), fill=(20, 18, 16, 40)[:3])
+    draw.text((36, 32), title[:48], fill=(250, 248, 242), font=title_font)
+    draw.text((36, 32 + max(36, height // 18)), subtitle[:64], fill=(230, 220, 200), font=sub_font)
+    if badge:
+        draw.text((36, height - 48), badge[:40], fill=(250, 248, 242), font=sub_font)
+    image.save(path, format="PNG")
+    return path
+
+
+def burn_caption(image_path: Path, output: Path, caption: str, *, cta: str = "") -> Path:
+    assert_fixture_is_original(caption, cta)
+    image = Image.open(image_path).convert("RGB")
+    draw = ImageDraw.Draw(image)
+    width, height = image.size
+    font = load_font(max(18, height // 22))
+    box_top = int(height * 0.78)
+    draw.rectangle((0, box_top, width, height), fill=(16, 14, 12))
+    draw.text((24, box_top + 10), caption[:90], fill=(250, 248, 242), font=font)
+    if cta:
+        draw.text((24, box_top + 10 + max(28, height // 20)), cta[:70], fill=(244, 213, 141), font=load_font(max(16, height // 26)))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    image.save(output, format="JPEG", quality=92)
+    return output
+
+
+def write_score_wav(path: Path, *, seconds: float, mood: str = "bright", genre: str = "cinematic") -> dict[str, Any]:
+    """Write an original score, concatenating 120s beds when duration exceeds the studio max."""
+    duration = float(seconds)
+    if not math.isfinite(duration) or duration <= 0:
+        raise DirectorMediaError("DURATION_INVALID", "Audio duration must be a positive finite number.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    remaining = duration
+    parts: list[Path] = []
+    index = 0
+    while remaining > 0.01:
+        chunk = min(MAX_SCORE_SECONDS, remaining)
+        piece = path.parent / f"{path.stem}-part-{index:02d}.wav"
+        try:
+            write_original_score(piece, seconds=chunk, mood=mood, genre=genre)
+        except SoundtrackError as exc:
+            raise DirectorMediaError(exc.code, exc.message) from exc
+        parts.append(piece)
+        remaining -= chunk
+        index += 1
+    if len(parts) == 1:
+        shutil.copyfile(parts[0], path)
+    else:
+        concat_wav(parts, path)
+    return {
+        "ok": True,
+        "output_wav": str(path),
+        "duration_seconds": duration,
+        "original_music_generated": True,
+        "sample_library_used": False,
+        "paid_provider_charges": False,
+        "concatenated_parts": len(parts),
+    }
+
+
+def concat_wav(parts: list[Path], output: Path) -> Path:
+    if not parts:
+        raise DirectorMediaError("AUDIO_REQUIRED", "No WAV parts to concatenate.")
+    frames = bytearray()
+    channels = width = rate = None
+    for part in parts:
+        with wave.open(str(part), "rb") as handle:
+            if channels is None:
+                channels, width, rate = handle.getnchannels(), handle.getsampwidth(), handle.getframerate()
+            elif (handle.getnchannels(), handle.getsampwidth(), handle.getframerate()) != (channels, width, rate):
+                raise DirectorMediaError("AUDIO_MISMATCH", "WAV parts must share channel, sample width, and rate.")
+            frames.extend(handle.readframes(handle.getnframes()))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(output), "wb") as handle:
+        handle.setnchannels(channels or 1)
+        handle.setsampwidth(width or 2)
+        handle.setframerate(rate or 24000)
+        handle.writeframes(bytes(frames))
+    return output
+
+
+def write_speech_placeholder_wav(path: Path, *, seconds: float, frequency: float = 196.0) -> Path:
+    """Audible original placeholder speech bed. Not a cloned or licensed voice."""
+    return write_synthetic_tone_wav(path, seconds=seconds, frequency=frequency, amplitude=0.12)
+
+
+def probe_media(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise DirectorMediaError("MEDIA_MISSING", f"Media file is missing: {path.name}")
+    probe = _ffprobe()
+    payload: dict[str, Any] = {
+        "path": str(path),
+        "name": path.name,
+        "size_bytes": path.stat().st_size,
+        "sha256": sha256_file(path),
+    }
+    if not probe:
+        payload["probe"] = "ffprobe_unavailable"
+        return payload
+    result = subprocess.run(
+        [
+            probe,
+            "-v",
+            "error",
+            "-print_format",
+            "json",
+            "-show_format",
+            "-show_streams",
+            str(path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if result.returncode != 0:
+        raise DirectorMediaError("PROBE_FAILED", result.stderr.strip() or "ffprobe failed")
+    data = json.loads(result.stdout or "{}")
+    streams = data.get("streams") or []
+    video = next((row for row in streams if row.get("codec_type") == "video"), None)
+    audio = next((row for row in streams if row.get("codec_type") == "audio"), None)
+    payload.update(
+        {
+            "duration_seconds": float((data.get("format") or {}).get("duration") or 0.0),
+            "format_name": (data.get("format") or {}).get("format_name"),
+            "video": {
+                "codec": (video or {}).get("codec_name"),
+                "width": (video or {}).get("width"),
+                "height": (video or {}).get("height"),
+                "avg_frame_rate": (video or {}).get("avg_frame_rate"),
+            }
+            if video
+            else None,
+            "audio": {
+                "codec": (audio or {}).get("codec_name"),
+                "channels": (audio or {}).get("channels"),
+                "sample_rate": (audio or {}).get("sample_rate"),
+            }
+            if audio
+            else None,
+        }
+    )
+    return payload
+
+
+def encode_still_video(
+    *,
+    image_path: Path,
+    audio_path: Path | None,
+    output: Path,
+    seconds: float,
+    width: int,
+    height: int,
+    fps: int = 12,
+) -> dict[str, Any]:
+    if output.exists():
+        raise DirectorMediaError("EXPORT_EXISTS", "Director exports are immutable; use a new output path.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    duration = float(seconds)
+    if not math.isfinite(duration) or duration <= 0:
+        raise DirectorMediaError("DURATION_INVALID", "Video duration must be positive.")
+    ffmpeg = _ffmpeg()
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-loop",
+        "1",
+        "-framerate",
+        str(fps),
+        "-i",
+        str(image_path),
+    ]
+    if audio_path is not None:
+        cmd.extend(["-i", str(audio_path)])
+    cmd.extend(
+        [
+            "-t",
+            f"{duration:.3f}",
+            "-vf",
+            (
+                f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps={fps},format=yuv420p"
+            ),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+        ]
+    )
+    if audio_path is not None:
+        cmd.extend(["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k", "-shortest"])
+    else:
+        cmd.extend(["-an"])
+    cmd.append(str(output))
+    result = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=max(90, int(duration) + 60))
+    if result.returncode != 0 or not output.is_file():
+        raise DirectorMediaError("ENCODE_FAILED", (result.stderr or "ffmpeg encode failed")[-800:])
+    probe = probe_media(output)
+    probe.update(
+        {
+            "ok": True,
+            "render_mode": "ffmpeg_still_with_optional_audio",
+            "genuine_photoreal_motion": False,
+            "lip_sync": False,
+            "preview_only": False,
+            "illustrated_original": True,
+            "paid_provider_charges": False,
+        }
+    )
+    return probe
+
+
+def concat_videos(parts: list[Path], output: Path, *, work: Path) -> dict[str, Any]:
+    if output.exists():
+        raise DirectorMediaError("EXPORT_EXISTS", "Director exports are immutable; use a new output path.")
+    if not parts:
+        raise DirectorMediaError("SEGMENTS_REQUIRED", "Long-form join needs at least one verified segment.")
+    for part in parts:
+        if not part.is_file() or part.stat().st_size < 32:
+            raise DirectorMediaError("SEGMENT_CORRUPT", f"Missing or corrupt segment: {part.name}")
+    work.mkdir(parents=True, exist_ok=True)
+    listing = work / "concat.txt"
+    listing.write_text("".join(f"file '{part.resolve()}'\n" for part in parts), encoding="utf-8")
+    ffmpeg = _ffmpeg()
+    result = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(listing),
+            "-c",
+            "copy",
+            str(output),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    if result.returncode != 0 or not output.is_file():
+        # Re-encode join when stream copy fails.
+        result = subprocess.run(
+            [
+                ffmpeg,
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(listing),
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "23",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-movflags",
+                "+faststart",
+                str(output),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+    if result.returncode != 0 or not output.is_file():
+        raise DirectorMediaError("JOIN_FAILED", (result.stderr or "ffmpeg concat failed")[-800:])
+    return probe_media(output)
+
+
+def wav_peak_ratio(path: Path) -> float:
+    with wave.open(str(path), "rb") as handle:
+        frames = handle.readframes(handle.getnframes())
+        width = handle.getsampwidth()
+    if width != 2 or not frames:
+        return 0.0
+    count = len(frames) // 2
+    samples = struct.unpack("<" + "h" * count, frames[: count * 2])
+    peak = max(abs(sample) for sample in samples) if samples else 0
+    return peak / 32767.0
+
+
+def write_srt(path: Path, lines: list[tuple[float, float, str]]) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    chunks = []
+    for index, (start, end, text) in enumerate(lines, start=1):
+        assert_fixture_is_original(text)
+        chunks.append(f"{index}\n{_ts(start)} --> {_ts(end)}\n{text}\n")
+    path.write_text("\n".join(chunks), encoding="utf-8")
+    return path
+
+
+def _ts(seconds: float) -> str:
+    total = max(0.0, float(seconds))
+    hours = int(total // 3600)
+    minutes = int((total % 3600) // 60)
+    secs = total % 60
+    return f"{hours:02d}:{minutes:02d}:{secs:06.3f}".replace(".", ",")
+
+
+def write_zip(output: Path, files: dict[str, Path]) -> dict[str, Any]:
+    import zipfile
+
+    if output.exists():
+        raise DirectorMediaError("EXPORT_EXISTS", "Director exports are immutable; use a new output path.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, source in files.items():
+            if not source.is_file():
+                raise DirectorMediaError("PACKAGE_MISSING", f"Package member missing: {name}")
+            archive.write(source, arcname=name)
+    return {"ok": True, "path": str(output), "sha256": sha256_file(output), "size_bytes": output.stat().st_size, "members": sorted(files)}

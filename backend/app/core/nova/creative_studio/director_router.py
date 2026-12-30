@@ -1,0 +1,229 @@
+"""HTTP API for AMICOR AI Creative Director V2. Feature-flagged, default OFF."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.auth import UserContext, get_current_user_context
+from app.core.nova.router import require_nova_access
+from app.core.nova.creative_studio.director import CreativeDirector, DirectorError, public_status, seed_beginner_demo
+from app.core.nova.creative_studio.director_enterprise import build_director_enterprise_report
+from app.core.nova.creative_studio.director_protect import ProtectedProjectError
+from app.core.nova.creative_studio.router import _require_owner
+from app.core.nova.creative_studio.service import get_service
+from app.db.session import get_db
+
+router = APIRouter(
+    prefix="/api/nova/creative/director/v2",
+    tags=["nova-creative-director-v2"],
+    dependencies=[Depends(require_nova_access)],
+)
+
+
+class SessionIn(BaseModel):
+    prompt: str = Field(default="", max_length=2000)
+    category: str | None = Field(default=None, max_length=80)
+    mode: str = Field(default="guided", max_length=32)
+
+
+class ModeIn(BaseModel):
+    mode: str = Field(min_length=1, max_length=32)
+
+
+class MessageIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class ActionIn(BaseModel):
+    payload: dict[str, Any] = Field(default_factory=dict)
+    approval_id: str | None = Field(default=None, max_length=80)
+    request_id: str | None = Field(default=None, max_length=80)
+
+
+class ApproveIn(BaseModel):
+    action: str = Field(min_length=1, max_length=80)
+    plan_version: int
+    effect: str = Field(default="local_preview", max_length=200)
+
+
+def _raise(exc: DirectorError) -> None:
+    raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message})
+
+
+def _director(db: Session) -> CreativeDirector:
+    return CreativeDirector(studio_service=get_service(db))
+
+
+@router.get("/status")
+def director_status(user: UserContext = Depends(get_current_user_context)) -> dict[str, Any]:
+    _require_owner(user)
+    return public_status()
+
+
+@router.get("/categories")
+def director_categories(user: UserContext = Depends(get_current_user_context)) -> dict[str, Any]:
+    _require_owner(user)
+    status = public_status()
+    return {"categories": status["categories"], "enabled": status["enabled"]}
+
+
+@router.get("/onboarding")
+def director_onboarding(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        demo = seed_beginner_demo(_director(db), user.user_id)
+    except DirectorError as exc:
+        _raise(exc)
+        raise
+    return {
+        "demo": demo,
+        "billing": False,
+        "public_registration": False,
+        "message": "Private no-billing beginner example using fictional Harbor Lamp Co assets.",
+    }
+
+
+@router.post("/sessions")
+def create_director_session(
+    payload: SessionIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return _director(db).create_session(
+            user.user_id,
+            prompt=payload.prompt,
+            category=payload.category,
+            mode=payload.mode,
+            tenant_id=user.organization_id,
+        )
+    except (DirectorError, ProtectedProjectError) as exc:
+        if isinstance(exc, ProtectedProjectError):
+            raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message}) from exc
+        _raise(exc)
+        raise
+
+
+@router.get("/sessions")
+def list_director_sessions(
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return {"sessions": _director(db).list_sessions(user.user_id)}
+    except DirectorError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/sessions/{session_id}")
+def get_director_session(
+    session_id: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return _director(db).get_session(user.user_id, session_id)
+    except DirectorError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/sessions/{session_id}/mode")
+def set_director_mode(
+    session_id: str,
+    payload: ModeIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return _director(db).set_mode(user.user_id, session_id, payload.mode)
+    except DirectorError as exc:
+        _raise(exc)
+        raise
+
+
+@router.post("/sessions/{session_id}/message")
+def director_message(
+    session_id: str,
+    payload: MessageIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return _director(db).message(user.user_id, session_id, payload.text)
+    except (DirectorError, ProtectedProjectError) as exc:
+        if isinstance(exc, ProtectedProjectError):
+            raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message}) from exc
+        _raise(exc)
+        raise
+
+
+@router.post("/sessions/{session_id}/actions/{action}")
+def director_action(
+    session_id: str,
+    action: str,
+    payload: ActionIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return _director(db).apply_action(
+            user.user_id,
+            session_id,
+            action,
+            payload.payload,
+            approval_id=payload.approval_id,
+            request_id=payload.request_id,
+        )
+    except (DirectorError, ProtectedProjectError) as exc:
+        if isinstance(exc, ProtectedProjectError):
+            raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message}) from exc
+        _raise(exc)
+        raise
+
+
+@router.post("/sessions/{session_id}/approve")
+def director_approve(
+    session_id: str,
+    payload: ApproveIn,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_owner(user)
+    try:
+        return _director(db).approve(
+            user.user_id,
+            session_id,
+            action=payload.action,
+            plan_version=payload.plan_version,
+            effect=payload.effect,
+        )
+    except DirectorError as exc:
+        _raise(exc)
+        raise
+
+
+@router.get("/enterprise-report")
+def director_enterprise_report(
+    user: UserContext = Depends(get_current_user_context),
+) -> dict[str, Any]:
+    _require_owner(user)
+    return build_director_enterprise_report(
+        user.user_id,
+        organization_id=user.organization_id,
+        live_round_trip=False,
+    )

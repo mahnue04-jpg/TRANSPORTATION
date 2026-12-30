@@ -1,0 +1,559 @@
+"""Isolated original acceptance fixtures for the eight production categories.
+
+Fictional brands and stories only. Never Magical Forest Adventure. Local
+PIL + ffmpeg + original scores. Paid providers stay unused.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from app.core.nova.creative_studio.director_longform import render_or_resume_longform
+from app.core.nova.creative_studio.director_media import (
+    burn_caption,
+    draw_original_scene,
+    encode_still_video,
+    probe_media,
+    wav_peak_ratio,
+    write_score_wav,
+    write_srt,
+    write_zip,
+)
+from app.core.nova.creative_studio.director_protect import assert_fixture_is_original, assert_not_protected
+
+# Entirely original fictional identities. Do not reuse owner-project names.
+FIXTURES: dict[str, dict[str, Any]] = {
+    "social_media_video": {
+        "brand": "Harbor Lamp Co",
+        "title": "Harbor Lamp Co — evening glow",
+        "cta": "Visit harborlamp.example — fictional brand, not a live offer",
+        "seconds": 45,
+        "width": 540,
+        "height": 960,
+        "captions": [
+            "Harbor Lamp Co lights the evening walk.",
+            "Original brass, original glow, original story.",
+            "Visit harborlamp.example — fictional brand.",
+        ],
+        "characters": [{"name": "Lina Reed", "color": (196, 132, 72)}],
+        "palette": ((24, 48, 72), (196, 140, 64)),
+    },
+    "business_commercial": {
+        "brand": "Northwind Kettle",
+        "title": "Northwind Kettle — steady heat",
+        "cta": "Northwind Kettle · fictional kitchen brand",
+        "seconds_variants": (15, 30, 60),
+        "width": 960,
+        "height": 540,
+        "captions": [
+            "Northwind Kettle keeps the morning calm.",
+            "One kettle. Clear heat. No borrowed claims.",
+            "Fictional brand · private Studio preview.",
+        ],
+        "characters": [{"name": "Calder Finch", "color": (72, 108, 140)}],
+        "palette": ((40, 56, 64), (180, 156, 120)),
+    },
+    "childrens_story": {
+        "brand": "Pip and the Paper Moon",
+        "title": "Pip and the Paper Moon",
+        "cta": "",
+        "seconds": 150,
+        "width": 960,
+        "height": 540,
+        "captions": [
+            "Pip folded a paper moon and set it on the hill.",
+            "Tilda the lantern-cart mapper hummed a new path.",
+            "They followed the silver crease until morning.",
+        ],
+        "characters": [
+            {"name": "Pip Quill", "color": (216, 140, 88)},
+            {"name": "Tilda Map", "color": (88, 140, 168)},
+        ],
+        "palette": ((48, 72, 120), (240, 200, 140)),
+    },
+    "music_video": {
+        "brand": "Copper Rail Trio",
+        "title": "Copper Rail Trio — Last Platform Waltz",
+        "cta": "Original score · Copper Rail Trio (fictional)",
+        "seconds": 180,
+        "width": 960,
+        "height": 540,
+        "captions": [
+            "Last Platform Waltz — original Copper Rail Trio.",
+            "Brass on the downbeat, windows on the cut.",
+            "No licensed catalog. No borrowed hook.",
+        ],
+        "characters": [
+            {"name": "Nico Vale", "color": (168, 84, 64)},
+            {"name": "Remy Cole", "color": (64, 96, 128)},
+        ],
+        "palette": ((32, 32, 48), (176, 96, 64)),
+    },
+    "original_soundtrack": {
+        "brand": "Copper Rail Trio",
+        "title": "Copper Rail Trio — platform score",
+        "seconds": 150,
+        "genre": "cinematic",
+        "mood": "bright",
+    },
+    "movie": {
+        "brand": "The Lantern Cartographers",
+        "title": "The Lantern Cartographers",
+        "seconds": 1800,
+        "chapter_count": 6,
+        "width": 960,
+        "height": 540,
+        "characters": [
+            {"name": "Wren Solace", "color": (200, 148, 84)},
+            {"name": "Bram Kite", "color": (84, 116, 148)},
+            {"name": "Nim Harbor", "color": (148, 92, 120)},
+        ],
+    },
+    "business_production_package": {
+        "brand": "Willow & Pine Provisions",
+        "title": "Willow & Pine Provisions kit",
+        "cta": "Willow & Pine Provisions · fictional grocer",
+        "brief": (
+            "Willow & Pine Provisions is a fictional neighborhood grocer. "
+            "This package holds a 30-second commercial, a vertical social cut, "
+            "original stills, and this brand brief. Not a live offer."
+        ),
+    },
+    "image_production": {
+        "brand": "Willow & Pine Provisions",
+        "title": "Willow & Pine stills",
+        "character": {"name": "Maren Willow", "color": (96, 132, 88)},
+        "palette_character": ((80, 108, 72), (220, 200, 160)),
+        "palette_background": ((36, 56, 44), (120, 148, 96)),
+        "palette_marketing": ((88, 64, 48), (212, 180, 120)),
+    },
+}
+
+
+def _test_seconds(default: float) -> float:
+    raw = str(os.getenv("NOVA_CREATIVE_DIRECTOR_ACCEPTANCE_SECONDS") or "").strip()
+    if not raw:
+        return float(default)
+    try:
+        value = float(raw)
+    except ValueError:
+        return float(default)
+    if value <= 0:
+        return float(default)
+    return min(float(default), value)
+
+
+def _category_work(root: Path, session: dict[str, Any]) -> Path:
+    folder = root / session["owner_id"] / session["id"] / "acceptance"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def render_category_preview(session: dict[str, Any], root: Path, *, longform_seconds: float | None = None) -> dict[str, Any]:
+    category = str(session.get("category") or "")
+    title = str(session.get("title") or (session.get("plan") or {}).get("title") or FIXTURES.get(category, {}).get("title") or "Director preview")
+    assert_not_protected(project_id=session.get("studio_project_id"), title=title, extra_text=session.get("prompt"), operation="acceptance_render")
+    assert_fixture_is_original(title, session.get("prompt"), json.dumps(FIXTURES.get(category) or {}))
+    work = _category_work(root, session)
+    if category == "social_media_video":
+        return _render_social(work, session)
+    if category == "business_commercial":
+        return _render_commercial(work, session)
+    if category == "childrens_story":
+        return _render_story(work, session)
+    if category == "music_video":
+        return _render_music_video(work, session)
+    if category == "original_soundtrack":
+        return _render_soundtrack(work, session)
+    if category == "movie":
+        return _render_movie(work, session, longform_seconds=longform_seconds)
+    if category == "business_production_package":
+        return _render_package(work, session)
+    if category == "image_production":
+        return _render_images(work, session)
+    raise ValueError(f"Unsupported category {category}")
+
+
+def _artifact(kind: str, path: Path, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    row = {"kind": kind, "path": str(path), "name": path.name, **(extra or {})}
+    if path.is_file():
+        from app.core.nova.creative_studio.director_media import sha256_file
+
+        row["sha256"] = sha256_file(path)
+        row["size_bytes"] = path.stat().st_size
+    return row
+
+
+def _render_social(work: Path, session: dict[str, Any]) -> dict[str, Any]:
+    fx = FIXTURES["social_media_video"]
+    still = work / "social-base.png"
+    captioned = work / "social-captioned.jpg"
+    audio = work / "social.wav"
+    video = work / "A01-harbor-lamp-social.mp4"
+    srt = work / "A01-harbor-lamp-social.srt"
+    draw_original_scene(
+        still,
+        width=fx["width"],
+        height=fx["height"],
+        palette=fx["palette"],
+        title=fx["title"],
+        subtitle=fx["brand"],
+        characters=fx["characters"],
+        badge="Vertical social · original illustrated",
+    )
+    burn_caption(still, captioned, fx["captions"][0], cta=fx["cta"])
+    seconds = _test_seconds(fx["seconds"])
+    write_score_wav(audio, seconds=seconds, mood="bright", genre="instrumental")
+    write_srt(srt, [(0, min(2, seconds), fx["captions"][0]), (min(2, seconds), seconds, fx["captions"][2])])
+    probe = encode_still_video(
+        image_path=captioned,
+        audio_path=audio,
+        output=video,
+        seconds=seconds,
+        width=fx["width"],
+        height=fx["height"],
+    )
+    artifacts = [_artifact("video", video, probe), _artifact("caption", srt)]
+    return {
+        "ok": True,
+        "message": "Local vertical social preview assembled. Illustrated still + original score, not photoreal motion.",
+        "acceptance_id": "A01",
+        "artifacts": artifacts,
+        "quality": {
+            "readable_captions": True,
+            "cta": fx["cta"],
+            "aspect": f"{fx['width']}x{fx['height']}",
+            "genuine_photoreal_motion": False,
+            "lip_sync": False,
+        },
+    }
+
+
+def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
+    fx = FIXTURES["business_commercial"]
+    artifacts = []
+    still = work / "commercial-base.png"
+    draw_original_scene(
+        still,
+        width=fx["width"],
+        height=fx["height"],
+        palette=fx["palette"],
+        title=fx["title"],
+        subtitle=fx["brand"],
+        characters=fx["characters"],
+        badge="Business commercial · original illustrated",
+    )
+    for planned in fx["seconds_variants"]:
+        seconds = _test_seconds(planned)
+        captioned = work / f"commercial-{planned}s.jpg"
+        burn_caption(still, captioned, fx["captions"][0], cta=fx["cta"])
+        audio = work / f"commercial-{planned}s.wav"
+        video = work / f"A02-northwind-kettle-{planned}s.mp4"
+        write_score_wav(audio, seconds=seconds, mood="bright", genre="cinematic")
+        probe = encode_still_video(
+            image_path=captioned,
+            audio_path=audio,
+            output=video,
+            seconds=seconds,
+            width=fx["width"],
+            height=fx["height"],
+        )
+        artifacts.append(_artifact("video", video, probe))
+    write_srt(work / "A02-captions.srt", [(0, 8, fx["captions"][0]), (8, 20, fx["captions"][1])])
+    artifacts.append(_artifact("caption", work / "A02-captions.srt"))
+    return {
+        "ok": True,
+        "message": "Local 15/30/60 commercial variants assembled. Illustrated continuity, not photoreal lip sync.",
+        "acceptance_id": "A02",
+        "artifacts": artifacts,
+        "quality": {"variants": list(fx["seconds_variants"]), "genuine_photoreal_motion": False, "lip_sync": False},
+    }
+
+
+def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
+    fx = FIXTURES["childrens_story"]
+    still = work / "story-base.png"
+    captioned = work / "story-captioned.jpg"
+    audio = work / "story.wav"
+    video = work / "A03-pip-paper-moon.mp4"
+    draw_original_scene(
+        still,
+        width=fx["width"],
+        height=fx["height"],
+        palette=fx["palette"],
+        title=fx["title"],
+        subtitle="Original children's story fixture",
+        characters=fx["characters"],
+        badge="Landscape story · original illustrated",
+    )
+    burn_caption(still, captioned, fx["captions"][0])
+    seconds = _test_seconds(fx["seconds"])
+    write_score_wav(audio, seconds=seconds, mood="warm", genre="instrumental")
+    write_srt(
+        work / "A03-pip-paper-moon.srt",
+        [
+            (0, 40, fx["captions"][0]),
+            (40, 90, fx["captions"][1]),
+            (90, 150, fx["captions"][2]),
+        ],
+    )
+    probe = encode_still_video(
+        image_path=captioned,
+        audio_path=audio,
+        output=video,
+        seconds=seconds,
+        width=fx["width"],
+        height=fx["height"],
+    )
+    return {
+        "ok": True,
+        "message": "Original children's story preview assembled. Illustrated characters, not photoreal animation.",
+        "acceptance_id": "A03",
+        "artifacts": [_artifact("video", video, probe), _artifact("caption", work / "A03-pip-paper-moon.srt")],
+        "quality": {"duration_target": fx["seconds"], "genuine_photoreal_motion": False, "lip_sync": False},
+    }
+
+
+def _render_music_video(work: Path, session: dict[str, Any]) -> dict[str, Any]:
+    fx = FIXTURES["music_video"]
+    still = work / "music-base.png"
+    captioned = work / "music-captioned.jpg"
+    audio = work / "music.wav"
+    video = work / "A04-copper-rail-trio.mp4"
+    draw_original_scene(
+        still,
+        width=fx["width"],
+        height=fx["height"],
+        palette=fx["palette"],
+        title=fx["title"],
+        subtitle="Original music video fixture",
+        characters=fx["characters"],
+        badge="Picture cuts follow original score sections",
+    )
+    burn_caption(still, captioned, fx["captions"][0], cta=fx["cta"])
+    seconds = _test_seconds(fx["seconds"])
+    write_score_wav(audio, seconds=seconds, mood="bright", genre="hiphop")
+    probe = encode_still_video(
+        image_path=captioned,
+        audio_path=audio,
+        output=video,
+        seconds=seconds,
+        width=fx["width"],
+        height=fx["height"],
+    )
+    rights = work / "A04-rights.json"
+    rights.write_text(
+        json.dumps(
+            {
+                "title": fx["title"],
+                "original_music": True,
+                "licensed_catalog": False,
+                "sample_library": False,
+                "paid_provider_charges": False,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    return {
+        "ok": True,
+        "message": "Original music video preview assembled. Timing is score-length; not a licensed catalog.",
+        "acceptance_id": "A04",
+        "artifacts": [_artifact("video", video, probe), _artifact("rights", rights)],
+        "quality": {"genuine_photoreal_motion": False, "original_music": True},
+    }
+
+
+def _render_soundtrack(work: Path, session: dict[str, Any]) -> dict[str, Any]:
+    fx = FIXTURES["original_soundtrack"]
+    audio = work / "A05-copper-rail-platform.wav"
+    seconds = _test_seconds(fx["seconds"])
+    info = write_score_wav(audio, seconds=seconds, mood=fx["mood"], genre=fx["genre"])
+    peak = wav_peak_ratio(audio)
+    rights = work / "A05-rights.json"
+    rights.write_text(
+        json.dumps(
+            {
+                "title": fx["title"],
+                "original_music_generated": True,
+                "sample_library_used": False,
+                "paid_provider_charges": False,
+                "peak_ratio": peak,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    probe = probe_media(audio)
+    clipped = peak >= 0.99
+    return {
+        "ok": not clipped,
+        "message": "Original soundtrack WAV written and assigned to this isolated project.",
+        "acceptance_id": "A05",
+        "artifacts": [_artifact("audio", audio, {**probe, **info, "peak_ratio": peak}), _artifact("rights", rights)],
+        "quality": {"clipping": clipped, "duration_target": fx["seconds"]},
+    }
+
+
+def _render_movie(work: Path, session: dict[str, Any], *, longform_seconds: float | None) -> dict[str, Any]:
+    fx = FIXTURES["movie"]
+    seconds = float(longform_seconds if longform_seconds is not None else fx["seconds"])
+    result = render_or_resume_longform(
+        work / "movie",
+        title=fx["title"],
+        total_seconds=seconds,
+        chapter_count=fx["chapter_count"],
+        width=fx["width"],
+        height=fx["height"],
+        characters=fx["characters"],
+        resume=True,
+    )
+    output = Path(result["output"]["path"])
+    return {
+        "ok": True,
+        "message": (
+            f"Segmented long-form join wrote {result['output']['duration_seconds']} seconds. "
+            "Illustrated chapter stills with original scores, not photoreal cinematic animation."
+        ),
+        "acceptance_id": "A06",
+        "planned_seconds": fx["seconds"],
+        "rendered_seconds": result["output"]["duration_seconds"],
+        "full_length": abs(float(result["output"]["duration_seconds"]) - 1800) <= 2.0,
+        "artifacts": [_artifact("video", output, result["output"]), _artifact("manifest", work / "movie" / "longform-manifest.json")],
+        "quality": {
+            "genuine_photoreal_motion": False,
+            "lip_sync": False,
+            "render_mode": "segmented_ffmpeg_still_chapters",
+            "resume": result.get("resumed"),
+        },
+    }
+
+
+def _render_images(work: Path, session: dict[str, Any]) -> dict[str, Any]:
+    fx = FIXTURES["image_production"]
+    character = work / "A08-character.png"
+    background = work / "A08-background.png"
+    marketing = work / "A08-marketing.jpg"
+    draw_original_scene(
+        character,
+        width=1024,
+        height=1024,
+        palette=fx["palette_character"],
+        title=fx["character"]["name"],
+        subtitle="Original character artwork",
+        characters=[fx["character"]],
+        badge="PNG · 1:1",
+    )
+    draw_original_scene(
+        background,
+        width=1920,
+        height=1080,
+        palette=fx["palette_background"],
+        title="Willow & Pine storefront",
+        subtitle="Original background",
+        badge="PNG · 16:9",
+    )
+    marketing_png = work / "A08-marketing-source.png"
+    draw_original_scene(
+        marketing_png,
+        width=1080,
+        height=1350,
+        palette=fx["palette_marketing"],
+        title="Willow & Pine Provisions",
+        subtitle="Fictional marketing still",
+        characters=[fx["character"]],
+        badge="JPEG · 4:5",
+    )
+    burn_caption(marketing_png, marketing, "Willow & Pine Provisions", cta="Fictional brand · not a live offer")
+    rights = work / "A08-rights.json"
+    rights.write_text(
+        json.dumps({"original_artwork": True, "likeness": False, "paid_provider_charges": False}, indent=2),
+        encoding="utf-8",
+    )
+    return {
+        "ok": True,
+        "message": "Original character, background, and marketing images exported.",
+        "acceptance_id": "A08",
+        "artifacts": [
+            _artifact("image", character, {"aspect": "1:1"}),
+            _artifact("image", background, {"aspect": "16:9"}),
+            _artifact("image", marketing, {"aspect": "4:5"}),
+            _artifact("rights", rights),
+        ],
+        "quality": {"original_illustrated": True, "ai_image_provider": False},
+    }
+
+
+def _render_package(work: Path, session: dict[str, Any]) -> dict[str, Any]:
+    fx = FIXTURES["business_production_package"]
+    nested = {**session, "id": session["id"] + "-pkg", "category": "business_commercial", "title": fx["brand"] + " commercial"}
+    commercial = _render_commercial(work / "commercial", nested)
+    social_session = {**session, "id": session["id"] + "-pkg-social", "category": "social_media_video", "title": fx["brand"] + " social"}
+    social = _render_social(work / "social", social_session)
+    images = _render_images(work / "images", {**session, "id": session["id"] + "-pkg-images", "category": "image_production"})
+    brief = work / "brand-brief.txt"
+    brief.write_text(fx["brief"], encoding="utf-8")
+    manifest = work / "package-manifest.json"
+    files = {
+        "brand-brief.txt": brief,
+    }
+    for row in commercial["artifacts"] + social["artifacts"] + images["artifacts"]:
+        path = Path(row["path"])
+        files[f"{row['kind']}/{path.name}"] = path
+    manifest.write_text(
+        json.dumps(
+            {
+                "brand": fx["brand"],
+                "members": sorted(files),
+                "fictional": True,
+                "publishing": False,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    files["package-manifest.json"] = manifest
+    archive = work / "A07-willow-pine-package.zip"
+    zipped = write_zip(archive, files)
+    return {
+        "ok": True,
+        "message": "Private business production package ZIP written. Individual members stay openable.",
+        "acceptance_id": "A07",
+        "artifacts": [_artifact("zip", archive, zipped), _artifact("manifest", manifest)],
+        "quality": {"members": zipped["members"], "fictional_brand": fx["brand"]},
+    }
+
+
+def run_acceptance_suite(root: Path, owner_id: str, *, longform_seconds: float = 12.0) -> dict[str, Any]:
+    """Create isolated synthetic sessions and render all eight categories."""
+    from app.core.nova.creative_studio.director import CreativeDirector
+
+    director = CreativeDirector()
+    results = {}
+    for category, fx in FIXTURES.items():
+        presented = director.create_session(
+            owner_id,
+            prompt=f"Create {fx.get('title') or category} as an original isolated fixture.",
+            category=category,
+            mode="guided",
+        )
+        session_id = presented["id"]
+        director.apply_action(owner_id, session_id, "update_plan", {"category": category, "title": fx.get("title") or category})
+        director.apply_action(owner_id, session_id, "create_project", {"title": fx.get("title") or category})
+        director.apply_action(owner_id, session_id, "generate_script", {})
+        director.apply_action(owner_id, session_id, "generate_storyboard", {})
+        director.apply_action(owner_id, session_id, "acknowledge_rights", {"original_or_cleared": True, "consent_acknowledged": True})
+        director.apply_action(owner_id, session_id, "validate_missing", {})
+        raw = director.store.get(owner_id, session_id)
+        assert raw is not None
+        if category == "movie":
+            rendered = render_category_preview(raw, root, longform_seconds=longform_seconds)
+        else:
+            rendered = render_category_preview(raw, root)
+        raw.setdefault("artifacts", []).extend(rendered.get("artifacts") or [])
+        director.store.save(raw)
+        results[category] = {"session_id": session_id, **rendered}
+    return {"ok": True, "owner_id": owner_id, "categories": results}

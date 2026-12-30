@@ -18,6 +18,11 @@ CLIENT_CONTACT_ENABLED = False
 RELEASE_STOP_ACTIVE = True
 
 
+def director_v2_enabled() -> bool:
+    """AMICOR AI Creative Director V2. Default OFF; not a sales toggle."""
+    return _env_true("NOVA_CREATIVE_DIRECTOR_V2_ENABLED")
+
+
 def image_provider_configured() -> bool:
     """Use the existing server-side OpenAI credential; never expose its value."""
     return bool(str(os.getenv("OPENAI_API_KEY") or "").strip())
@@ -87,6 +92,10 @@ def creative_guardrails() -> dict[str, bool | str | dict]:
         "EXTERNAL_PUBLISHING_ENABLED": EXTERNAL_PUBLISHING_ENABLED,
         "CLIENT_CONTACT_ENABLED": CLIENT_CONTACT_ENABLED,
         "RELEASE_STOP_ACTIVE": RELEASE_STOP_ACTIVE,
+        "CREATIVE_DIRECTOR_V2_ENABLED": director_v2_enabled(),
+        "CREATIVE_DIRECTOR_V2_DEFAULT": False,
+        "CREATIVE_DIRECTOR_INTELLIGENCE": "deterministic_templates",
+        "CREATIVE_DIRECTOR_LIVE_MODEL": False,
         "IMAGE_PROVIDER_CONFIGURED": image_provider_configured(),
         "IMAGE_PROVIDER_LIVE_ENABLED": image_live,
         "VIDEO_PROVIDER_CONFIGURED": video_provider_configured(),
@@ -186,6 +195,19 @@ def creative_guardrails() -> dict[str, bool | str | dict]:
                 "implemented": True,
                 "preview_only": True,
                 "note": "Mixes narration over a ducked bed. Does not generate original music or certify genuine motion.",
+            },
+            "ai_creative_director_v2": {
+                "functional_without_spend": True,
+                "spend_gated": False,
+                "implemented": True,
+                "default_enabled": False,
+                "live_model": False,
+                "modes": ["guided", "automatic", "professional"],
+                "note": (
+                    "Built-in AMICOR AI Creative Director uses deterministic guided templates. "
+                    "It is not live model intelligence. Default OFF. No paid providers, "
+                    "checkout, or Magical Forest Adventure access."
+                ),
             },
             "movie_production_engine": {
                 "functional_without_spend": True,

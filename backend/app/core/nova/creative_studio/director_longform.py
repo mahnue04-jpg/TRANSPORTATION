@@ -1,0 +1,215 @@
+"""Generic long-form adapter for isolated synthetic fixtures.
+
+Segmented encode, per-chapter checkpoint, codec normalize, ordered join,
+checksums, resume without redoing successful work. Never touches Magical
+Forest Adventure. A planned 30-minute timeline is not itself an MP4.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from app.core.nova.creative_studio.director_media import (
+    DirectorMediaError,
+    concat_videos,
+    draw_original_scene,
+    encode_still_video,
+    sha256_file,
+    write_score_wav,
+    write_srt,
+)
+from app.core.nova.creative_studio.director_protect import assert_fixture_is_original, assert_not_protected
+
+CHAPTER_PALETTES = (
+    ((34, 74, 92), (120, 84, 48)),
+    ((48, 92, 74), (92, 64, 40)),
+    ((72, 48, 88), (40, 56, 80)),
+    ((88, 60, 40), (40, 72, 88)),
+    ((40, 60, 48), (88, 72, 40)),
+    ((56, 40, 72), (72, 88, 48)),
+)
+
+
+def longform_manifest_path(work: Path) -> Path:
+    return work / "longform-manifest.json"
+
+
+def load_manifest(work: Path) -> dict[str, Any]:
+    path = longform_manifest_path(work)
+    if not path.is_file():
+        return {
+            "schema": "amicor_director_longform_v1",
+            "chapters": [],
+            "joined": None,
+            "status": "planned",
+        }
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save_manifest(work: Path, manifest: dict[str, Any]) -> Path:
+    work.mkdir(parents=True, exist_ok=True)
+    path = longform_manifest_path(work)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def plan_chapters(
+    *,
+    title: str,
+    total_seconds: float,
+    chapter_count: int = 6,
+    width: int = 960,
+    height: int = 540,
+) -> list[dict[str, Any]]:
+    assert_fixture_is_original(title)
+    assert_not_protected(title=title, operation="longform_plan")
+    count = max(1, int(chapter_count))
+    each = float(total_seconds) / count
+    chapters = []
+    for index in range(count):
+        chapters.append(
+            {
+                "index": index + 1,
+                "id": f"chapter-{index + 1:02d}",
+                "heading": f"Chapter {index + 1}",
+                "title": f"{title} — Chapter {index + 1}",
+                "duration_seconds": each,
+                "width": width,
+                "height": height,
+                "status": "planned",
+            }
+        )
+    return chapters
+
+
+def render_or_resume_longform(
+    work: Path,
+    *,
+    title: str,
+    total_seconds: float,
+    chapter_count: int = 6,
+    width: int = 960,
+    height: int = 540,
+    characters: list[dict[str, Any]] | None = None,
+    resume: bool = True,
+) -> dict[str, Any]:
+    assert_fixture_is_original(title, json_safe(characters))
+    assert_not_protected(title=title, extra_text=json_safe(characters), operation="longform_render")
+    work = work.resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    manifest = load_manifest(work) if resume else {
+        "schema": "amicor_director_longform_v1",
+        "chapters": [],
+        "joined": None,
+        "status": "planned",
+    }
+    planned = plan_chapters(
+        title=title,
+        total_seconds=total_seconds,
+        chapter_count=chapter_count,
+        width=width,
+        height=height,
+    )
+    existing = {row.get("id"): row for row in manifest.get("chapters") or []}
+    chapters_out: list[dict[str, Any]] = []
+    for spec in planned:
+        previous = existing.get(spec["id"]) or {}
+        chapter_dir = work / spec["id"]
+        video_path = chapter_dir / f"{spec['id']}.mp4"
+        if (
+            resume
+            and previous.get("status") == "verified"
+            and video_path.is_file()
+            and previous.get("sha256") == sha256_file(video_path)
+        ):
+            chapters_out.append(previous)
+            continue
+        chapter_dir.mkdir(parents=True, exist_ok=True)
+        still = chapter_dir / f"{spec['id']}.png"
+        palette = CHAPTER_PALETTES[(spec["index"] - 1) % len(CHAPTER_PALETTES)]
+        draw_original_scene(
+            still,
+            width=width,
+            height=height,
+            palette=palette,
+            title=spec["title"],
+            subtitle="Original isolated long-form fixture",
+            characters=characters,
+            badge=f"{spec['heading']} · illustrated local preview",
+        )
+        audio = chapter_dir / f"{spec['id']}.wav"
+        write_score_wav(audio, seconds=spec["duration_seconds"], mood="warm" if spec["index"] % 2 else "bright", genre="cinematic")
+        write_srt(
+            chapter_dir / f"{spec['id']}.srt",
+            [(0.0, min(4.0, spec["duration_seconds"]), spec["title"])],
+        )
+        if video_path.exists():
+            video_path.unlink()
+        encoded = encode_still_video(
+            image_path=still,
+            audio_path=audio,
+            output=video_path,
+            seconds=spec["duration_seconds"],
+            width=width,
+            height=height,
+        )
+        if abs(float(encoded.get("duration_seconds") or 0) - spec["duration_seconds"]) > 2.0:
+            raise DirectorMediaError(
+                "SEGMENT_DURATION",
+                f"{spec['id']} duration {encoded.get('duration_seconds')} was outside ±2s of {spec['duration_seconds']}.",
+            )
+        if not encoded.get("video") or not encoded.get("audio"):
+            raise DirectorMediaError("SEGMENT_STREAMS", f"{spec['id']} is missing a video or audio stream.")
+        verified = {
+            **spec,
+            "status": "verified",
+            "path": str(video_path),
+            "sha256": encoded["sha256"],
+            "size_bytes": encoded["size_bytes"],
+            "probe": encoded,
+        }
+        chapters_out.append(verified)
+        manifest["chapters"] = chapters_out
+        manifest["status"] = "rendering"
+        save_manifest(work, manifest)
+
+    joined_path = work / "longform-joined.mp4"
+    if resume and manifest.get("joined") and Path(str(manifest["joined"].get("path") or "")).is_file():
+        joined_file = Path(manifest["joined"]["path"])
+        if manifest["joined"].get("sha256") == sha256_file(joined_file):
+            return {"ok": True, "resumed": True, "manifest": manifest, "output": manifest["joined"]}
+        joined_path = work / "longform-joined-resume.mp4"
+    parts = [Path(row["path"]) for row in chapters_out]
+    joined = concat_videos(parts, joined_path, work=work / "join")
+    duration = float(joined.get("duration_seconds") or 0.0)
+    if abs(duration - float(total_seconds)) > 2.0:
+        raise DirectorMediaError(
+            "JOIN_DURATION",
+            f"Joined duration {duration} was outside ±2s of planned {total_seconds}.",
+        )
+    manifest["chapters"] = chapters_out
+    manifest["joined"] = {
+        "path": str(joined_path),
+        "sha256": joined["sha256"],
+        "size_bytes": joined["size_bytes"],
+        "duration_seconds": duration,
+        "probe": joined,
+        "render_mode": "segmented_ffmpeg_still_chapters",
+        "genuine_photoreal_motion": False,
+        "lip_sync": False,
+    }
+    manifest["status"] = "joined"
+    save_manifest(work, manifest)
+    return {"ok": True, "resumed": False, "manifest": manifest, "output": manifest["joined"]}
+
+
+def json_safe(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value)

@@ -1,0 +1,1163 @@
+"""AMICOR AI Creative Director V2 — beginner-first orchestration.
+
+Deterministic guided templates, not live model intelligence. Default OFF.
+Reuses existing Creative Studio services. Isolated synthetic storage only.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from copy import deepcopy
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from app.core.nova.creative_studio.director_protect import (
+    ProtectedProjectError,
+    assert_fixture_is_original,
+    assert_isolated_storage,
+    assert_not_protected,
+)
+from app.core.nova.creative_studio.flags import RELEASE_STOP_ACTIVE, director_v2_enabled
+from app.core.nova.creative_studio.generation import generate_content_pack
+from app.core.nova.creative_studio.models import new_id
+from app.core.nova.creative_studio.safety import BLOCK, screen_creative_text
+
+DIRECTOR_MODES = ("guided", "automatic", "professional")
+DEFAULT_MODE = "guided"
+
+DIRECTOR_STAGES = (
+    "idea",
+    "intake",
+    "plan",
+    "script_storyboard",
+    "assets_rights",
+    "cast_voice_rigging",
+    "scene_timeline",
+    "preflight",
+    "approved_render",
+    "rendering",
+    "review_revise",
+    "export_ready",
+    "delivered",
+)
+
+STAGE_LABELS = {
+    "idea": "Describe the project",
+    "intake": "Choose the format",
+    "plan": "Review the production plan",
+    "script_storyboard": "Script and storyboard",
+    "assets_rights": "Assets and rights",
+    "cast_voice_rigging": "Cast, voice, and rigging",
+    "scene_timeline": "Scenes and timeline",
+    "preflight": "Check missing items",
+    "approved_render": "Approve a local preview",
+    "rendering": "Assemble the preview",
+    "review_revise": "Review and revise",
+    "export_ready": "Export is ready",
+    "delivered": "Private delivery",
+}
+
+STAGE_STATUS = (
+    "completed",
+    "in_progress",
+    "needs_customer_input",
+    "approval_required",
+    "unavailable",
+    "failed",
+    "blocked",
+    "paused",
+    "cancelled",
+)
+
+DIRECTOR_CATEGORIES: dict[str, dict[str, Any]] = {
+    "movie": {
+        "id": "movie",
+        "label": "Movie (including long-form)",
+        "acceptance_id": "A06",
+        "studio_project_type": "animated_movie",
+        "studio_workspace": "movie",
+        "platform": "YouTube",
+        "aspect": "16:9",
+        "duration_seconds": 1800,
+        "existing_tools": ["movie-studio", "talking-cartoon", "animated-movie"],
+    },
+    "business_commercial": {
+        "id": "business_commercial",
+        "label": "Business commercial",
+        "acceptance_id": "A02",
+        "studio_project_type": "promo_video",
+        "studio_workspace": "commercial",
+        "platform": "YouTube",
+        "aspect": "16:9",
+        "duration_seconds": 30,
+        "existing_tools": ["walking-commercial", "offline-commercial", "presenter"],
+    },
+    "music_video": {
+        "id": "music_video",
+        "label": "Music video",
+        "acceptance_id": "A04",
+        "studio_project_type": "music_video",
+        "studio_workspace": "music",
+        "platform": "YouTube",
+        "aspect": "16:9",
+        "duration_seconds": 210,
+        "existing_tools": ["music-video", "original-soundtrack"],
+    },
+    "original_soundtrack": {
+        "id": "original_soundtrack",
+        "label": "Original soundtrack",
+        "acceptance_id": "A05",
+        "studio_project_type": "music_video",
+        "studio_workspace": "music",
+        "platform": "generic",
+        "aspect": "audio",
+        "duration_seconds": 150,
+        "existing_tools": ["original-soundtrack", "soundtrack-mix"],
+    },
+    "social_media_video": {
+        "id": "social_media_video",
+        "label": "Social media video",
+        "acceptance_id": "A01",
+        "studio_project_type": "social_post",
+        "studio_workspace": "commercial",
+        "platform": "TikTok",
+        "aspect": "9:16",
+        "duration_seconds": 45,
+        "existing_tools": ["caption", "export", "short-video"],
+    },
+    "childrens_story": {
+        "id": "childrens_story",
+        "label": "Children's story",
+        "acceptance_id": "A03",
+        "studio_project_type": "animated_movie",
+        "studio_workspace": "movie",
+        "platform": "YouTube",
+        "aspect": "16:9",
+        "duration_seconds": 180,
+        "existing_tools": ["movie-studio", "storyboard"],
+    },
+    "business_production_package": {
+        "id": "business_production_package",
+        "label": "Business production package",
+        "acceptance_id": "A07",
+        "studio_project_type": "promo_video",
+        "studio_workspace": "production",
+        "platform": "LinkedIn",
+        "aspect": "mixed",
+        "duration_seconds": 30,
+        "existing_tools": ["export", "brand", "walking-commercial"],
+    },
+    "image_production": {
+        "id": "image_production",
+        "label": "Image production",
+        "acceptance_id": "A08",
+        "studio_project_type": "social_image",
+        "studio_workspace": "image",
+        "platform": "Instagram",
+        "aspect": "1:1",
+        "duration_seconds": None,
+        "existing_tools": ["image-prompt", "image"],
+    },
+}
+
+ACTION_REGISTRY = {
+    "create_project": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Create a private Creative Studio project from the approved plan.",
+    },
+    "set_mode": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Switch Guided, Automatic, or Professional guidance. Authorization does not change.",
+    },
+    "update_plan": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Update the structured production plan.",
+    },
+    "generate_script": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Generate an original planning script using existing Studio templates.",
+    },
+    "generate_storyboard": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Generate an original storyboard using existing Studio templates.",
+    },
+    "acknowledge_rights": {
+        "reversible": True,
+        "requires_approval": True,
+        "description": "Record export rights and consent for original or licensed fixtures.",
+    },
+    "validate_missing": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "List missing items and why the next step needs them.",
+    },
+    "propose_soundtrack": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Propose an original local soundtrack. No paid music provider.",
+    },
+    "revise_scene": {
+        "reversible": True,
+        "requires_approval": True,
+        "description": "Revise one scene, show a diff, and keep unrelated scenes.",
+    },
+    "start_local_preview": {
+        "reversible": False,
+        "requires_approval": True,
+        "description": "Start an approved local illustrated preview. Never paid generation.",
+    },
+    "poll_status": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Read job and stage status.",
+    },
+    "export_deliverable": {
+        "reversible": False,
+        "requires_approval": True,
+        "description": "Prepare a private download. No publishing.",
+    },
+    "cancel": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Cancel in-progress Director work without deleting accepted files.",
+    },
+    "pause": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Pause and keep resume state.",
+    },
+}
+
+RENDER_EXPORT_ACTIONS = frozenset({"start_local_preview", "export_deliverable"})
+PAID_OR_EXTERNAL_ACTIONS = frozenset(
+    {
+        "enable_paid_generation",
+        "publish",
+        "checkout",
+        "outreach",
+        "purchase_credits",
+        "rotate_credentials",
+        "deploy",
+        "merge",
+    }
+)
+
+_STORE_LOCK = threading.Lock()
+
+
+class DirectorError(Exception):
+    def __init__(self, code: str, message: str, *, http_status: int = 400):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.http_status = http_status
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def isolated_root() -> Path:
+    configured = str(os.getenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT") or "").strip()
+    if configured:
+        root = Path(configured)
+    else:
+        root = Path(os.getenv("TMPDIR") or "/tmp") / "amicor-director-v2-isolated"
+    return assert_isolated_storage(root)
+
+
+def _session_path(owner_id: str, session_id: str) -> Path:
+    safe_owner = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in owner_id)[:80]
+    return isolated_root() / safe_owner / f"{session_id}.json"
+
+
+def _audit_path(owner_id: str) -> Path:
+    safe_owner = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in owner_id)[:80]
+    return isolated_root() / safe_owner / "audit.jsonl"
+
+
+def public_categories() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": row["id"],
+            "label": row["label"],
+            "acceptance_id": row["acceptance_id"],
+            "workspace": row["studio_workspace"],
+            "aspect": row["aspect"],
+            "duration_seconds": row["duration_seconds"],
+            "existing_tools": list(row["existing_tools"]),
+        }
+        for row in DIRECTOR_CATEGORIES.values()
+    ]
+
+
+def public_status() -> dict[str, Any]:
+    enabled = director_v2_enabled()
+    return {
+        "enabled": enabled,
+        "default_enabled": False,
+        "default_mode": DEFAULT_MODE,
+        "modes": list(DIRECTOR_MODES),
+        "stages": list(DIRECTOR_STAGES),
+        "stage_labels": dict(STAGE_LABELS),
+        "categories": public_categories(),
+        "intelligence": "deterministic_templates",
+        "live_model": False,
+        "release_stop_active": RELEASE_STOP_ACTIVE,
+        "sales_enabled": False,
+        "paid_generation": False,
+        "external_publishing": False,
+        "protected_project_guard": True,
+        "beginner_default": "guided",
+        "message": (
+            "AMICOR AI Creative Director is included in Studio when enabled for private review. "
+            "Guidance uses built-in templates, not a live paid model."
+            if enabled
+            else "Creative Director V2 is installed but disabled. Existing Studio behavior is unchanged."
+        ),
+    }
+
+
+def _empty_plan(category_id: str, prompt: str) -> dict[str, Any]:
+    spec = DIRECTOR_CATEGORIES[category_id]
+    duration = spec["duration_seconds"]
+    scene_count = 6 if category_id in {"movie", "childrens_story", "music_video"} else (3 if duration else 1)
+    scene_seconds = None
+    if duration and scene_count:
+        scene_seconds = round(float(duration) / scene_count, 3)
+    scenes = []
+    for index in range(scene_count):
+        scenes.append(
+            {
+                "index": index + 1,
+                "heading": f"Scene {index + 1}",
+                "description": f"Original planned beat {index + 1} for {spec['label']}.",
+                "duration_seconds": scene_seconds,
+                "roles": [],
+                "camera": "gentle pan" if spec["aspect"] != "audio" else None,
+                "dialogue": "",
+                "captions": True,
+            }
+        )
+    return {
+        "version": 1,
+        "category": category_id,
+        "title": "",
+        "prompt": prompt,
+        "duration_seconds": duration,
+        "aspect_ratio": spec["aspect"],
+        "style": "original illustrated",
+        "audience": "",
+        "scenes": scenes,
+        "characters": [],
+        "brand_assets": [],
+        "camera_motion": "illustrated pan/hold" if spec["aspect"] != "audio" else None,
+        "dialogue_recordings": [],
+        "captions": True,
+        "audio": {"soundtrack": "original_local", "sfx": []},
+        "output_formats": ["mp4"] if spec["aspect"] != "audio" else ["wav"],
+        "review_milestones": list(DIRECTOR_STAGES),
+        "rights": {"original_or_cleared": False, "consent_acknowledged": False},
+        "cast_limit_note": "Movie Studio imported casts follow verified engine memory limits; extras are shown, not silently dropped.",
+        "engine_character_ceiling": 2000,
+    }
+
+
+def _stage_board(current: str, *, blocked: str | None = None, failed: str | None = None) -> list[dict[str, Any]]:
+    current_index = DIRECTOR_STAGES.index(current) if current in DIRECTOR_STAGES else 0
+    rows = []
+    for index, stage in enumerate(DIRECTOR_STAGES):
+        if blocked == stage:
+            status = "blocked"
+        elif failed == stage:
+            status = "failed"
+        elif index < current_index:
+            status = "completed"
+        elif index == current_index:
+            status = "in_progress"
+        else:
+            status = "needs_customer_input" if stage in {"intake", "plan", "assets_rights", "approved_render"} else "in_progress"
+        rows.append(
+            {
+                "id": stage,
+                "label": STAGE_LABELS[stage],
+                "status": status,
+            }
+        )
+    return rows
+
+
+def _guidance(session: dict[str, Any]) -> dict[str, Any]:
+    stage = session["stage"]
+    mode = session["mode"]
+    category = session.get("category")
+    missing = list(session.get("missing") or [])
+    next_action = session.get("next_action") or "choose_category"
+    why = {
+        "idea": "A short description lets the Director pick the right Studio tools.",
+        "intake": "Choosing a production type sets duration, aspect ratio, and workspace.",
+        "plan": "The plan is a review copy you can edit before any files are made.",
+        "script_storyboard": "An original script and storyboard keep later scenes consistent.",
+        "assets_rights": "Only original or rights-cleared fixtures may be used.",
+        "cast_voice_rigging": "Roles stay on this tenant's project so they restore after refresh.",
+        "scene_timeline": "Timing tells the local encoder how long each beat should last.",
+        "preflight": "Preflight lists missing items instead of failing with a technical error.",
+        "approved_render": "Local preview and export need an explicit approval. Paid generation stays off.",
+        "rendering": "The encoder reports progress from real files, not placeholders.",
+        "review_revise": "You can change one scene without rebuilding unrelated work.",
+        "export_ready": "Download stays private. Nothing is published.",
+        "delivered": "The private deliverable is stored on this isolated tenant project.",
+    }
+    expected = {
+        "movie": "A landscape MP4 assembled from original illustrated chapters.",
+        "business_commercial": "15, 30, and 60 second MP4 variants for a fictional brand.",
+        "music_video": "An original soundtrack timed to illustrated picture cuts.",
+        "original_soundtrack": "A playable original WAV assigned to this project.",
+        "social_media_video": "A 30–60 second vertical MP4 with captions and a fictional CTA.",
+        "childrens_story": "A 2–5 minute landscape story MP4 with original characters.",
+        "business_production_package": "A private ZIP with commercial, social, images, and a brand brief.",
+        "image_production": "Original PNG/JPEG character, background, and marketing images.",
+    }.get(category or "", "A private Studio project you can resume.")
+    unsupported = []
+    if RELEASE_STOP_ACTIVE:
+        unsupported.append("Movie Studio produce remains HTTP 409 RELEASE_STOP.")
+    unsupported.append("Live paid image, voice, and photoreal motion providers stay off.")
+    unsupported.append("Photoreal lip sync is not claimed on this local illustrated path.")
+    if not director_v2_enabled():
+        unsupported.append("Director V2 is disabled by feature flag.")
+    recovery = "Use Back to edit the previous stage, Retry for safe steps, or Cancel to keep accepted files."
+    if missing:
+        recovery = "Add the missing items listed, or skip optional ones, then continue."
+    return {
+        "intelligence_label": "Built-in AMICOR templates. Not live model intelligence.",
+        "mode": mode,
+        "stage": stage,
+        "stage_label": STAGE_LABELS.get(stage, stage),
+        "next_action": next_action,
+        "next_action_label": ACTION_REGISTRY.get(next_action, {}).get("description") or next_action.replace("_", " "),
+        "why_needed": why.get(stage, "Complete this stage to continue."),
+        "expected_output": expected,
+        "missing": missing,
+        "unsupported": unsupported,
+        "recovery": recovery,
+        "completed_stages": [row["id"] for row in session.get("stage_board") or [] if row.get("status") == "completed"],
+    }
+
+
+class IsolatedDirectorStore:
+    """Owner-scoped JSON sessions. Never writes into Creative media directories."""
+
+    def save(self, session: dict[str, Any]) -> dict[str, Any]:
+        owner_id = str(session.get("owner_id") or "").strip()
+        session_id = str(session.get("id") or "").strip()
+        if not owner_id or not session_id:
+            raise DirectorError("INVALID_SESSION", "Director session requires owner_id and id")
+        path = _session_path(owner_id, session_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(session, indent=2, sort_keys=True)
+        tmp = path.with_suffix(".tmp")
+        with _STORE_LOCK:
+            tmp.write_text(payload, encoding="utf-8")
+            tmp.replace(path)
+        return session
+
+    def get(self, owner_id: str, session_id: str) -> dict[str, Any] | None:
+        path = _session_path(owner_id, session_id)
+        if not path.is_file():
+            return None
+        try:
+            row = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            return None
+        if str(row.get("owner_id") or "") != owner_id:
+            return None
+        return row
+
+    def list(self, owner_id: str) -> list[dict[str, Any]]:
+        folder = _session_path(owner_id, "x").parent
+        if not folder.is_dir():
+            return []
+        rows = []
+        for path in folder.glob("cdir_*.json"):
+            try:
+                row = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError, TypeError, ValueError):
+                continue
+            if str(row.get("owner_id") or "") == owner_id:
+                rows.append(row)
+        return sorted(rows, key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+
+    def append_audit(self, owner_id: str, event: dict[str, Any]) -> None:
+        path = _audit_path(owner_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        safe = {
+            key: event.get(key)
+            for key in (
+                "at",
+                "owner_id",
+                "session_id",
+                "project_id",
+                "action",
+                "approval_id",
+                "request_id",
+                "result",
+                "version",
+                "error_code",
+                "mode",
+                "stage",
+            )
+        }
+        with _STORE_LOCK:
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(safe) + "\n")
+
+
+class CreativeDirector:
+    def __init__(self, store: IsolatedDirectorStore | None = None, studio_service: Any | None = None):
+        self.store = store or IsolatedDirectorStore()
+        self.studio = studio_service
+
+    def require_enabled(self) -> None:
+        if not director_v2_enabled():
+            raise DirectorError(
+                "FEATURE_DISABLED",
+                "Creative Director V2 is disabled. Existing Studio behavior is unchanged.",
+                http_status=409,
+            )
+
+    def _session_or_404(self, owner_id: str, session_id: str) -> dict[str, Any]:
+        row = self.store.get(owner_id, session_id)
+        if row is None:
+            raise DirectorError("NOT_FOUND", "Director session not found", http_status=404)
+        self._guard_session(row)
+        return row
+
+    def _guard_session(self, session: dict[str, Any], *, operation: str = "director_session") -> None:
+        plan = session.get("plan") or {}
+        assert_not_protected(
+            project_id=session.get("studio_project_id"),
+            title=session.get("title") or plan.get("title"),
+            metadata=session.get("metadata"),
+            extra_text=json.dumps(
+                {
+                    "prompt": session.get("prompt"),
+                    "characters": plan.get("characters"),
+                    "category": session.get("category"),
+                }
+            ),
+            operation=operation,
+        )
+        assert_fixture_is_original(
+            session.get("title"),
+            session.get("prompt"),
+            plan.get("title"),
+            json.dumps(plan.get("characters") or []),
+        )
+
+    def create_session(
+        self,
+        owner_id: str,
+        *,
+        prompt: str = "",
+        category: str | None = None,
+        mode: str = DEFAULT_MODE,
+        tenant_id: str | None = None,
+    ) -> dict[str, Any]:
+        self.require_enabled()
+        chosen_mode = str(mode or DEFAULT_MODE).strip().lower()
+        if chosen_mode not in DIRECTOR_MODES:
+            raise DirectorError("INVALID_MODE", "Mode must be guided, automatic, or professional")
+        prompt_text = " ".join(str(prompt or "").split())[:2000]
+        try:
+            assert_fixture_is_original(prompt_text)
+        except ProtectedProjectError as exc:
+            raise DirectorError(exc.code, exc.message, http_status=403) from exc
+        safety = screen_creative_text(prompt_text)
+        if safety["decision"] == BLOCK:
+            raise DirectorError("SAFETY_BLOCK", safety["message"], http_status=422)
+        category_id = str(category or "").strip() or None
+        if category_id and category_id not in DIRECTOR_CATEGORIES:
+            raise DirectorError("INVALID_CATEGORY", "Unknown production category")
+        session = {
+            "id": new_id("cdir"),
+            "owner_id": owner_id,
+            "tenant_id": str(tenant_id or owner_id),
+            "mode": chosen_mode,
+            "stage": "plan" if category_id else "idea",
+            "category": category_id,
+            "prompt": prompt_text,
+            "title": "",
+            "studio_project_id": None,
+            "plan": _empty_plan(category_id, prompt_text) if category_id else None,
+            "plan_version": 1 if category_id else 0,
+            "approvals": [],
+            "jobs": [],
+            "artifacts": [],
+            "missing": [] if category_id else ["production category"],
+            "next_action": "update_plan" if category_id else "choose_category",
+            "chat": [],
+            "change_history": [],
+            "metadata": {"director_v2": True, "isolated": True, "release_stop": RELEASE_STOP_ACTIVE},
+            "status": "in_progress",
+            "created_at": _now(),
+            "updated_at": _now(),
+        }
+        session["stage_board"] = _stage_board(session["stage"])
+        if prompt_text:
+            session["chat"].append(self._assistant_turn(session, user_text=prompt_text))
+        self._maybe_autorun(session)
+        self.store.save(session)
+        self._audit(session, action="create_session", result="ok")
+        return self.present(session)
+
+    def list_sessions(self, owner_id: str) -> list[dict[str, Any]]:
+        self.require_enabled()
+        return [self.present(row, compact=True) for row in self.store.list(owner_id)]
+
+    def get_session(self, owner_id: str, session_id: str) -> dict[str, Any]:
+        self.require_enabled()
+        return self.present(self._session_or_404(owner_id, session_id))
+
+    def set_mode(self, owner_id: str, session_id: str, mode: str) -> dict[str, Any]:
+        session = self._session_or_404(owner_id, session_id)
+        chosen = str(mode or "").strip().lower()
+        if chosen not in DIRECTOR_MODES:
+            raise DirectorError("INVALID_MODE", "Mode must be guided, automatic, or professional")
+        previous = session["mode"]
+        session["mode"] = chosen
+        session["updated_at"] = _now()
+        session["change_history"].append({"at": _now(), "field": "mode", "from": previous, "to": chosen})
+        session["chat"].append(
+            {
+                "role": "assistant",
+                "text": (
+                    f"Switched to {chosen.title()} mode. Your project stays the same. "
+                    "Guidance changed; authorization did not. Paid generation and publishing stay off."
+                ),
+                "at": _now(),
+            }
+        )
+        self.store.save(session)
+        self._audit(session, action="set_mode", result="ok")
+        return self.present(session)
+
+    def message(self, owner_id: str, session_id: str, text: str) -> dict[str, Any]:
+        session = self._session_or_404(owner_id, session_id)
+        user_text = " ".join(str(text or "").split())[:2000]
+        if not user_text:
+            raise DirectorError("INVALID_INPUT", "Type a short description of the project.")
+        try:
+            assert_fixture_is_original(user_text)
+        except ProtectedProjectError as exc:
+            raise DirectorError(exc.code, exc.message, http_status=403) from exc
+        safety = screen_creative_text(user_text)
+        if safety["decision"] == BLOCK:
+            raise DirectorError("SAFETY_BLOCK", safety["message"], http_status=422)
+        session["prompt"] = user_text
+        if not session.get("category"):
+            guessed = self._guess_category(user_text)
+            if guessed:
+                session["category"] = guessed
+                session["plan"] = _empty_plan(guessed, user_text)
+                session["plan_version"] = 1
+                session["stage"] = "plan"
+                session["next_action"] = "update_plan"
+                session["missing"] = ["confirm plan"]
+        elif session["stage"] == "idea":
+            session["stage"] = "intake"
+        session["chat"].append({"role": "user", "text": user_text, "at": _now()})
+        session["chat"].append(self._assistant_turn(session, user_text=user_text))
+        self._maybe_autorun(session)
+        session["stage_board"] = _stage_board(session["stage"])
+        session["updated_at"] = _now()
+        self.store.save(session)
+        self._audit(session, action="message", result="ok")
+        return self.present(session)
+
+    def apply_action(
+        self,
+        owner_id: str,
+        session_id: str,
+        action: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        approval_id: str | None = None,
+        request_id: str | None = None,
+    ) -> dict[str, Any]:
+        session = self._session_or_404(owner_id, session_id)
+        name = str(action or "").strip()
+        if name in PAID_OR_EXTERNAL_ACTIONS:
+            raise DirectorError(
+                "AUTHORIZATION_BLOCKED",
+                "Paid generation, publishing, checkout, outreach, and credential changes stay off.",
+                http_status=409,
+            )
+        spec = ACTION_REGISTRY.get(name)
+        if spec is None:
+            raise DirectorError("UNKNOWN_ACTION", "That Director action is not in the allowlist.")
+        req = str(request_id or (payload or {}).get("request_id") or "").strip() or new_id("req")
+        if any(job.get("request_id") == req for job in session.get("jobs") or []):
+            return self.present(session)
+        if spec["requires_approval"] and name in RENDER_EXPORT_ACTIONS:
+            self._require_fresh_approval(session, approval_id, action=name)
+        try:
+            result = self._dispatch(session, name, payload or {}, request_id=req)
+        except ProtectedProjectError as exc:
+            raise DirectorError(exc.code, exc.message, http_status=403) from exc
+        except DirectorError:
+            raise
+        except Exception as exc:
+            session["status"] = "failed"
+            session["stage_board"] = _stage_board(session["stage"], failed=session["stage"])
+            self.store.save(session)
+            self._audit(session, action=name, result="error", error_code=type(exc).__name__, request_id=req)
+            raise DirectorError("ACTION_FAILED", f"{name} failed: {type(exc).__name__}. Retry the safe step or skip optional items.") from exc
+        session["updated_at"] = _now()
+        session["stage_board"] = _stage_board(session["stage"])
+        session.setdefault("jobs", []).append(
+            {
+                "id": new_id("cjob"),
+                "kind": name,
+                "status": "GENERATED" if result.get("ok") is not False else "ERROR",
+                "request_id": req,
+                "message": result.get("message") or "",
+                "updated_at": _now(),
+            }
+        )
+        self.store.save(session)
+        self._audit(session, action=name, result="ok", request_id=req, approval_id=approval_id)
+        presented = self.present(session)
+        presented["action_result"] = result
+        return presented
+
+    def approve(self, owner_id: str, session_id: str, *, action: str, plan_version: int, effect: str) -> dict[str, Any]:
+        session = self._session_or_404(owner_id, session_id)
+        if int(session.get("plan_version") or 0) != int(plan_version):
+            raise DirectorError("STALE_APPROVAL", "The plan changed. Review the new plan before approving.")
+        approval = {
+            "id": new_id("capprv"),
+            "action": action,
+            "plan_version": int(plan_version),
+            "effect": effect,
+            "at": _now(),
+            "valid": True,
+        }
+        session.setdefault("approvals", []).append(approval)
+        session["updated_at"] = _now()
+        self.store.save(session)
+        self._audit(session, action="approve", result="ok", approval_id=approval["id"])
+        presented = self.present(session)
+        presented["approval"] = approval
+        return presented
+
+    def present(self, session: dict[str, Any], *, compact: bool = False) -> dict[str, Any]:
+        guidance = _guidance(session)
+        row = {
+            "id": session["id"],
+            "owner_id": session["owner_id"],
+            "tenant_id": session.get("tenant_id"),
+            "mode": session["mode"],
+            "stage": session["stage"],
+            "status": session.get("status"),
+            "category": session.get("category"),
+            "title": session.get("title"),
+            "studio_project_id": session.get("studio_project_id"),
+            "plan_version": session.get("plan_version"),
+            "next_action": session.get("next_action"),
+            "missing": session.get("missing") or [],
+            "updated_at": session.get("updated_at"),
+            "guidance": guidance,
+            "stage_board": session.get("stage_board") or _stage_board(session["stage"]),
+            "release_stop_active": RELEASE_STOP_ACTIVE,
+            "intelligence": "deterministic_templates",
+        }
+        if compact:
+            return row
+        row.update(
+            {
+                "prompt": session.get("prompt"),
+                "plan": session.get("plan"),
+                "chat": session.get("chat") or [],
+                "artifacts": session.get("artifacts") or [],
+                "jobs": session.get("jobs") or [],
+                "approvals": [
+                    {key: item.get(key) for key in ("id", "action", "plan_version", "effect", "at", "valid")}
+                    for item in session.get("approvals") or []
+                ],
+                "action_registry": ACTION_REGISTRY,
+                "beginner_demo": session.get("beginner_demo") or False,
+            }
+        )
+        return row
+
+    def _dispatch(self, session: dict[str, Any], action: str, payload: dict[str, Any], *, request_id: str) -> dict[str, Any]:
+        if action == "set_mode":
+            presented = self.set_mode(session["owner_id"], session["id"], str(payload.get("mode") or ""))
+            return {"ok": True, "message": f"Mode is {presented['mode']}.", "session": presented}
+        if action == "update_plan":
+            return self._update_plan(session, payload)
+        if action == "create_project":
+            return self._create_studio_project(session, payload)
+        if action == "generate_script":
+            return self._generate_script(session)
+        if action == "generate_storyboard":
+            return self._generate_storyboard(session)
+        if action == "acknowledge_rights":
+            return self._acknowledge_rights(session, payload)
+        if action == "validate_missing":
+            return self._validate_missing(session)
+        if action == "propose_soundtrack":
+            return self._propose_soundtrack(session)
+        if action == "revise_scene":
+            return self._revise_scene(session, payload)
+        if action == "start_local_preview":
+            return self._start_local_preview(session, payload)
+        if action == "poll_status":
+            return {"ok": True, "message": "Status restored from saved Director state.", "stage": session["stage"]}
+        if action == "export_deliverable":
+            return self._export_deliverable(session)
+        if action == "cancel":
+            session["status"] = "cancelled"
+            session["next_action"] = "resume_or_export"
+            return {"ok": True, "message": "Cancelled. Accepted files were kept."}
+        if action == "pause":
+            session["status"] = "paused"
+            session["next_action"] = "resume"
+            return {"ok": True, "message": "Paused. Refresh or sign in again to resume this project."}
+        raise DirectorError("UNKNOWN_ACTION", "That Director action is not in the allowlist.")
+
+    def _update_plan(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        category = str(payload.get("category") or session.get("category") or "").strip()
+        if category not in DIRECTOR_CATEGORIES:
+            raise DirectorError("INVALID_CATEGORY", "Choose one of the eight production types.")
+        assert_fixture_is_original(payload.get("title"), payload.get("prompt"), json.dumps(payload.get("characters") or []))
+        if not session.get("plan") or session.get("category") != category:
+            session["plan"] = _empty_plan(category, session.get("prompt") or "")
+        plan = deepcopy(session["plan"])
+        session["category"] = category
+        if payload.get("title"):
+            plan["title"] = str(payload["title"]).strip()[:200]
+            session["title"] = plan["title"]
+        if payload.get("audience"):
+            plan["audience"] = str(payload["audience"]).strip()[:300]
+        if payload.get("style"):
+            plan["style"] = str(payload["style"]).strip()[:120]
+        if payload.get("prompt"):
+            session["prompt"] = str(payload["prompt"]).strip()[:2000]
+            plan["prompt"] = session["prompt"]
+        if payload.get("characters"):
+            characters = payload["characters"]
+            if not isinstance(characters, list):
+                raise DirectorError("INVALID_INPUT", "characters must be a list")
+            if len(characters) > 2000:
+                raise DirectorError("CAST_LIMIT", "Show the engine limit instead of dropping cast silently.")
+            plan["characters"] = characters
+        if "duration_seconds" in payload and payload["duration_seconds"] is not None:
+            plan["duration_seconds"] = int(payload["duration_seconds"])
+        plan["version"] = int(plan.get("version") or 1) + 1
+        session["plan"] = plan
+        session["plan_version"] = int(session.get("plan_version") or 0) + 1
+        for approval in session.get("approvals") or []:
+            approval["valid"] = False
+        session["stage"] = "plan"
+        session["next_action"] = "create_project"
+        session["missing"] = []
+        session["status"] = "in_progress"
+        return {"ok": True, "message": "Plan updated. Review it, then start the private project.", "plan": plan, "plan_version": session["plan_version"]}
+
+    def _create_studio_project(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        if not session.get("category") or not session.get("plan"):
+            raise DirectorError("PLAN_REQUIRED", "Choose a production type and review the plan first.")
+        title = str(payload.get("title") or session.get("title") or session["plan"].get("title") or session.get("prompt") or "Untitled Director project").strip()[:200]
+        assert_not_protected(title=title, extra_text=session.get("prompt"), operation="create_project")
+        spec = DIRECTOR_CATEGORIES[session["category"]]
+        session["title"] = title
+        session["plan"]["title"] = title
+        if self.studio is not None:
+            created = self.studio.create_project(
+                session["owner_id"],
+                {
+                    "title": title,
+                    "project_type": spec["studio_project_type"],
+                    "platform": spec["platform"],
+                    "objective": session.get("prompt") or title,
+                    "audience": session["plan"].get("audience") or "",
+                    "tone": "clear",
+                    "duration_target": 30 if spec["studio_project_type"] in {"short_video", "promo_video", "explainer"} else None,
+                },
+            )
+            session["studio_project_id"] = created["id"]
+            message = "Private Studio project created. Nothing was published."
+        else:
+            session["studio_project_id"] = session["studio_project_id"] or new_id("cproj")
+            message = "Isolated Director project created without a shared database write."
+        session["stage"] = "script_storyboard"
+        session["next_action"] = "generate_script"
+        return {"ok": True, "message": message, "studio_project_id": session["studio_project_id"]}
+
+    def _generate_script(self, session: dict[str, Any]) -> dict[str, Any]:
+        spec = DIRECTOR_CATEGORIES.get(session.get("category") or "")
+        if not spec:
+            raise DirectorError("PLAN_REQUIRED", "Choose a production type first.")
+        pack = generate_content_pack(
+            topic=session.get("title") or session.get("prompt") or spec["label"],
+            audience=(session.get("plan") or {}).get("audience") or "small businesses",
+            objective=session.get("prompt") or spec["label"],
+            tone="clear",
+            platform=spec["platform"],
+            cta="Visit the fictional brand page listed in the captions.",
+            duration_target=30,
+            brand_name=(session.get("plan") or {}).get("title") or "Fictional Studio Brand",
+        )
+        assert_fixture_is_original(pack.get("short_script"), pack.get("voiceover_script"))
+        session.setdefault("artifacts", []).append({"kind": "script", "content": pack["short_script"], "at": _now()})
+        session["plan"]["script"] = pack["short_script"]
+        session["stage"] = "script_storyboard"
+        session["next_action"] = "generate_storyboard"
+        if self.studio is not None and session.get("studio_project_id"):
+            try:
+                self.studio.generate_script(session["owner_id"], session["studio_project_id"])
+            except Exception:
+                # Existing generator may refuse some project types; keep Director script.
+                pass
+        return {"ok": True, "message": "Original planning script ready.", "script": pack["short_script"]}
+
+    def _generate_storyboard(self, session: dict[str, Any]) -> dict[str, Any]:
+        plan = session.get("plan") or {}
+        scenes = plan.get("scenes") or []
+        session.setdefault("artifacts", []).append({"kind": "storyboard", "scenes": scenes, "at": _now()})
+        session["stage"] = "assets_rights"
+        session["next_action"] = "acknowledge_rights"
+        session["missing"] = ["rights acknowledgment"]
+        return {"ok": True, "message": "Storyboard beats are ready. Confirm original/cleared rights before preview.", "scenes": scenes}
+
+    def _acknowledge_rights(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("original_or_cleared") is not True:
+            raise DirectorError("RIGHTS_REQUIRED", "Confirm the fixtures are original or rights-cleared before continuing.")
+        plan = session.setdefault("plan", {})
+        plan.setdefault("rights", {})
+        plan["rights"]["original_or_cleared"] = True
+        plan["rights"]["consent_acknowledged"] = bool(payload.get("consent_acknowledged"))
+        plan["rights"]["acknowledged_at"] = _now()
+        session["stage"] = "preflight"
+        session["next_action"] = "validate_missing"
+        session["missing"] = []
+        return {"ok": True, "message": "Rights recorded. Publishing stays off."}
+
+    def _validate_missing(self, session: dict[str, Any]) -> dict[str, Any]:
+        missing = []
+        if not session.get("category"):
+            missing.append("production category")
+        if not (session.get("plan") or {}).get("title") and not session.get("title"):
+            missing.append("project title")
+        rights = (session.get("plan") or {}).get("rights") or {}
+        if rights.get("original_or_cleared") is not True:
+            missing.append("rights acknowledgment")
+        if not session.get("studio_project_id"):
+            missing.append("private Studio project")
+        session["missing"] = missing
+        if missing:
+            session["next_action"] = "create_project" if "private Studio project" in missing else "acknowledge_rights"
+            session["stage"] = "preflight"
+            return {"ok": True, "ready": False, "missing": missing, "message": "Missing items must be completed before a local preview."}
+        session["stage"] = "approved_render"
+        session["next_action"] = "start_local_preview"
+        return {"ok": True, "ready": True, "missing": [], "message": "Preflight passed for a local illustrated preview. Approve render to continue."}
+
+    def _propose_soundtrack(self, session: dict[str, Any]) -> dict[str, Any]:
+        from app.core.nova.creative_studio.director_media import write_score_wav
+
+        duration = float((session.get("plan") or {}).get("duration_seconds") or 30)
+        duration = min(max(duration, 2.0), 180.0)
+        folder = isolated_root() / session["owner_id"] / session["id"] / "audio"
+        path = folder / f"proposed-score-{session.get('plan_version') or 1}.wav"
+        if path.exists():
+            path = folder / f"proposed-score-{uuid4().hex[:8]}.wav"
+        info = write_score_wav(path, seconds=duration, mood="bright", genre="cinematic")
+        session.setdefault("artifacts", []).append(
+            {
+                "kind": "audio",
+                "path": str(path),
+                "sha256": None,
+                "at": _now(),
+                "paid_provider_charges": False,
+                "original_music_generated": True,
+            }
+        )
+        session["stage"] = "scene_timeline"
+        session["next_action"] = "validate_missing"
+        return {"ok": True, "message": "Original local soundtrack proposed. No paid music provider.", **info}
+
+    def _revise_scene(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        plan = session.get("plan") or {}
+        scenes = list(plan.get("scenes") or [])
+        try:
+            index = int(payload.get("index"))
+        except (TypeError, ValueError) as exc:
+            raise DirectorError("INVALID_INPUT", "Scene index is required") from exc
+        target = next((row for row in scenes if int(row.get("index") or 0) == index), None)
+        if target is None:
+            raise DirectorError("NOT_FOUND", "That scene is not on this plan", http_status=404)
+        before = deepcopy(target)
+        if payload.get("heading"):
+            target["heading"] = str(payload["heading"]).strip()[:120]
+        if payload.get("description"):
+            target["description"] = str(payload["description"]).strip()[:1000]
+        if payload.get("dialogue") is not None:
+            target["dialogue"] = str(payload["dialogue"]).strip()[:600]
+        assert_fixture_is_original(target.get("heading"), target.get("description"), target.get("dialogue"))
+        plan["scenes"] = scenes
+        session["plan"] = plan
+        session["plan_version"] = int(session.get("plan_version") or 1) + 1
+        for approval in session.get("approvals") or []:
+            approval["valid"] = False
+        session["stage"] = "review_revise"
+        session["next_action"] = "start_local_preview"
+        diff = {"index": index, "before": before, "after": target, "unrelated_scenes_preserved": True}
+        session.setdefault("change_history", []).append({"at": _now(), "field": "scene", "diff": diff})
+        return {"ok": True, "message": "Scene updated. Unrelated scenes were kept. Re-approve before render.", "diff": diff}
+
+    def _start_local_preview(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        from app.core.nova.creative_studio.director_acceptance import render_category_preview
+
+        if RELEASE_STOP_ACTIVE and payload.get("lift_release_stop") is True:
+            raise DirectorError("RELEASE_STOP", "Release STOP stays active. Local illustrated preview only.", http_status=409)
+        session["stage"] = "rendering"
+        session["status"] = "in_progress"
+        result = render_category_preview(session, isolated_root())
+        session.setdefault("artifacts", []).extend(result.get("artifacts") or [])
+        session["stage"] = "review_revise"
+        session["next_action"] = "export_deliverable"
+        session["status"] = "in_progress"
+        return result
+
+    def _export_deliverable(self, session: dict[str, Any]) -> dict[str, Any]:
+        artifacts = [row for row in session.get("artifacts") or [] if row.get("path")]
+        if not artifacts:
+            raise DirectorError("NOT_READY", "There is no local deliverable to export yet.")
+        session["stage"] = "delivered"
+        session["next_action"] = "download"
+        session["status"] = "delivered"
+        return {
+            "ok": True,
+            "message": "Private download is ready. Nothing was published or posted.",
+            "artifacts": artifacts,
+            "publishing": False,
+        }
+
+    def _require_fresh_approval(self, session: dict[str, Any], approval_id: str | None, *, action: str) -> None:
+        if session.get("mode") == "professional" and action == "start_local_preview":
+            # Professional still needs explicit render approval; authorization is unchanged.
+            pass
+        if not approval_id:
+            raise DirectorError("APPROVAL_REQUIRED", "Approve this exact plan version before render or export.", http_status=409)
+        match = next((row for row in session.get("approvals") or [] if row.get("id") == approval_id), None)
+        if match is None or match.get("valid") is not True:
+            raise DirectorError("STALE_APPROVAL", "That approval is not valid. Review the current plan.", http_status=409)
+        if match.get("action") != action:
+            raise DirectorError("STALE_APPROVAL", "That approval is for a different action.", http_status=409)
+        if int(match.get("plan_version") or -1) != int(session.get("plan_version") or 0):
+            raise DirectorError("STALE_APPROVAL", "The plan changed after that approval.", http_status=409)
+
+    def _guess_category(self, text: str) -> str | None:
+        low = text.lower()
+        mapping = (
+            ("soundtrack", "original_soundtrack"),
+            ("music video", "music_video"),
+            ("children", "childrens_story"),
+            ("kids story", "childrens_story"),
+            ("social", "social_media_video"),
+            ("tiktok", "social_media_video"),
+            ("instagram reel", "social_media_video"),
+            ("commercial", "business_commercial"),
+            ("image", "image_production"),
+            ("logo", "image_production"),
+            ("package", "business_production_package"),
+            ("movie", "movie"),
+            ("film", "movie"),
+        )
+        for needle, category in mapping:
+            if needle in low:
+                return category
+        return None
+
+    def _maybe_autorun(self, session: dict[str, Any]) -> None:
+        """Automatic mode may run reversible plan steps. Render/export still need approval."""
+        if session.get("mode") != "automatic" or not session.get("category"):
+            return
+        if not session.get("plan"):
+            return
+        if not session.get("studio_project_id"):
+            self._create_studio_project(session, {"title": session.get("title") or session["plan"].get("title") or session.get("prompt")})
+        if not any(row.get("kind") == "script" for row in session.get("artifacts") or []):
+            self._generate_script(session)
+        if not any(row.get("kind") == "storyboard" for row in session.get("artifacts") or []):
+            self._generate_storyboard(session)
+        session["next_action"] = "acknowledge_rights"
+        session["chat"].append(
+            {
+                "role": "assistant",
+                "text": "Automatic mode prepared the private plan, script, and storyboard. Approve rights, then approve local preview. Nothing was published or billed.",
+                "at": _now(),
+            }
+        )
+
+    def _assistant_turn(self, session: dict[str, Any], *, user_text: str) -> dict[str, Any]:
+        spec = DIRECTOR_CATEGORIES.get(session.get("category") or "")
+        if spec:
+            text = (
+                f"I planned a {spec['label']} in Guided Production using built-in AMICOR templates "
+                f"(not a live paid model). Next: {STAGE_LABELS.get(session['stage'], session['stage'])}. "
+                f"Use the action button to continue. Paid generation and publishing stay off."
+            )
+        else:
+            text = (
+                "Tell me which of the eight production types you want, or pick one below. "
+                "I will build a private plan you can review before any files are made."
+            )
+        return {"role": "assistant", "text": text, "at": _now(), "user_echo": user_text[:200]}
+
+    def _audit(self, session: dict[str, Any], *, action: str, result: str, request_id: str | None = None, approval_id: str | None = None, error_code: str | None = None) -> None:
+        self.store.append_audit(
+            session["owner_id"],
+            {
+                "at": _now(),
+                "owner_id": session["owner_id"],
+                "session_id": session["id"],
+                "project_id": session.get("studio_project_id"),
+                "action": action,
+                "approval_id": approval_id,
+                "request_id": request_id,
+                "result": result,
+                "version": session.get("plan_version"),
+                "error_code": error_code,
+                "mode": session.get("mode"),
+                "stage": session.get("stage"),
+            },
+        )
+
+
+def seed_beginner_demo(director: CreativeDirector, owner_id: str) -> dict[str, Any]:
+    """Private no-billing onboarding example with fictional assets only."""
+    session = director.create_session(
+        owner_id,
+        prompt="Make a 45 second vertical video for Harbor Lamp Co, a fictional lantern shop.",
+        category="social_media_video",
+        mode="guided",
+    )
+    raw = director.store.get(owner_id, session["id"])
+    assert raw is not None
+    raw["beginner_demo"] = True
+    raw["title"] = "Harbor Lamp Co — fictional social"
+    raw["plan"]["title"] = raw["title"]
+    director.store.save(raw)
+    return director.present(raw)

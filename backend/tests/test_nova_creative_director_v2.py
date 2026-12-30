@@ -1,0 +1,193 @@
+"""Creative Director V2 — flag, modes, workflow, tenant isolation, protected guard."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from app.core.nova.creative_studio.director import ACTION_REGISTRY, CreativeDirector, DirectorError
+from app.core.nova.creative_studio.director_enterprise import build_director_enterprise_report
+from app.core.nova.creative_studio.director_protect import (
+    ProtectedProjectError,
+    assert_not_protected,
+    is_protected_project,
+    text_mentions_protected,
+)
+from app.core.nova.creative_studio.flags import RELEASE_STOP_ACTIVE, creative_guardrails, director_v2_enabled
+from app.core.nova.creative_studio.service import CreativeStudioService
+from app.core.nova.creative_studio.store import CreativeStudioStore, reset_store_for_tests
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT", str(tmp_path / "director"))
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
+    monkeypatch.delenv("NOVA_CREATIVE_MEDIA_DIR", raising=False)
+    reset_store_for_tests()
+    yield
+    reset_store_for_tests()
+
+
+def test_flag_defaults_off(monkeypatch):
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", raising=False)
+    assert director_v2_enabled() is False
+    guards = creative_guardrails()
+    assert guards["CREATIVE_DIRECTOR_V2_ENABLED"] is False
+    assert guards["CREATIVE_DIRECTOR_V2_DEFAULT"] is False
+    assert guards["CREATIVE_DIRECTOR_LIVE_MODEL"] is False
+    assert guards["RELEASE_STOP_ACTIVE"] is True
+    assert guards["CREATIVE_STUDIO_SALES_ENABLED"] is False
+
+
+def test_disabled_director_does_not_create_sessions(monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "false")
+    director = CreativeDirector()
+    with pytest.raises(DirectorError) as exc:
+        director.create_session("owner-a", prompt="a lantern shop video")
+    assert exc.value.code == "FEATURE_DISABLED"
+    assert exc.value.http_status == 409
+
+
+def test_protected_project_guard_matches_title_and_cast():
+    assert is_protected_project(title="Magical Forest Adventure")
+    assert is_protected_project(title="Magical Forest Adventure — owner acceptance")
+    assert is_protected_project(metadata={"protected_owner_project": True})
+    assert is_protected_project(extra_text="Mahyen and Issa walk through the forest")
+    assert not is_protected_project(title="The Lantern Cartographers")
+    assert not is_protected_project(title="Harbor Lamp Co")
+    hits = text_mentions_protected("Pip Quill and Tilda Map")
+    assert hits == []
+    with pytest.raises(ProtectedProjectError):
+        assert_not_protected(title="Magical Forest Adventure", operation="test")
+
+
+def test_director_refuses_protected_prompt():
+    director = CreativeDirector()
+    with pytest.raises(DirectorError) as exc:
+        director.create_session("owner-a", prompt="Finish Magical Forest Adventure with Mahyen")
+    assert exc.value.http_status == 403
+
+
+def test_guided_session_plan_and_mode_switch_preserves_project():
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session = director.create_session(
+        "owner-a",
+        prompt="Make a vertical video for Harbor Lamp Co, a fictional lantern shop.",
+        category="social_media_video",
+        mode="guided",
+    )
+    assert session["mode"] == "guided"
+    assert session["category"] == "social_media_video"
+    assert session["guidance"]["intelligence_label"].startswith("Built-in")
+    assert "live paid model" not in session["guidance"]["intelligence_label"].lower() or "not live" in session["guidance"]["intelligence_label"].lower()
+    updated = director.apply_action(
+        "owner-a",
+        session["id"],
+        "update_plan",
+        {"title": "Harbor Lamp Co evening", "audience": "neighbors", "category": "social_media_video"},
+    )
+    created = director.apply_action("owner-a", session["id"], "create_project", {"title": "Harbor Lamp Co evening"})
+    project_id = created["studio_project_id"]
+    assert project_id
+    switched = director.set_mode("owner-a", session["id"], "professional")
+    assert switched["mode"] == "professional"
+    assert switched["studio_project_id"] == project_id
+    listed = studio.list_projects("owner-a")
+    assert listed[0]["id"] == project_id
+    assert studio.list_projects("owner-b") == []
+    assert updated["plan_version"] >= 1
+
+
+def test_automatic_mode_runs_reversible_steps_but_not_render():
+    director = CreativeDirector()
+    session = director.create_session(
+        "owner-a",
+        prompt="A fictional kettle commercial for Northwind Kettle",
+        category="business_commercial",
+        mode="automatic",
+    )
+    assert session["studio_project_id"]
+    kinds = {row["kind"] for row in session["artifacts"]}
+    assert "script" in kinds
+    assert "storyboard" in kinds
+    assert session["next_action"] == "acknowledge_rights"
+    with pytest.raises(DirectorError) as exc:
+        director.apply_action("owner-a", session["id"], "start_local_preview", {})
+    assert exc.value.code == "APPROVAL_REQUIRED"
+
+
+def test_stale_approval_invalidated_on_plan_change():
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="image_production", mode="guided")
+    director.apply_action("owner-a", session["id"], "update_plan", {"category": "image_production", "title": "Willow stills"})
+    approved = director.approve("owner-a", session["id"], action="start_local_preview", plan_version=session["plan_version"] + 1, effect="preview")
+    director.apply_action("owner-a", session["id"], "update_plan", {"category": "image_production", "title": "Willow stills revised"})
+    with pytest.raises(DirectorError) as exc:
+        director.apply_action(
+            "owner-a",
+            session["id"],
+            "start_local_preview",
+            {},
+            approval_id=approved["approval"]["id"],
+        )
+    assert exc.value.code == "STALE_APPROVAL"
+
+
+def test_scene_revision_preserves_unrelated_scenes():
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="childrens_story", prompt="Pip and the Paper Moon")
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "revise_scene",
+        {"index": 2, "heading": "The lantern cart", "description": "Tilda maps a paper crease."},
+    )
+    raw = director.store.get("owner-a", session["id"])
+    scenes = raw["plan"]["scenes"]
+    assert scenes[1]["heading"] == "The lantern cart"
+    assert scenes[0]["heading"] == "Scene 1"
+    assert scenes[2]["heading"] == "Scene 3"
+
+
+def test_tenant_isolation_on_sessions_and_audit():
+    director = CreativeDirector()
+    first = director.create_session("tenant-a", prompt="Harbor Lamp social video", category="social_media_video")
+    director.create_session("tenant-b", prompt="Northwind Kettle commercial", category="business_commercial")
+    with pytest.raises(DirectorError) as exc:
+        director.get_session("tenant-b", first["id"])
+    assert exc.value.http_status == 404
+    assert all(row["id"] != first["id"] for row in director.list_sessions("tenant-b"))
+    from app.core.nova.creative_studio.director import _audit_path
+
+    text = _audit_path("tenant-a").read_text(encoding="utf-8")
+    assert "Magical Forest" not in text
+    assert "OPENAI" not in text
+    assert "api_key" not in text.lower()
+
+
+def test_paid_actions_blocked_and_release_stop_stays_on():
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="social_media_video")
+    with pytest.raises(DirectorError) as exc:
+        director.apply_action("owner-a", session["id"], "publish", {})
+    assert exc.value.code == "AUTHORIZATION_BLOCKED"
+    assert RELEASE_STOP_ACTIVE is True
+    assert "start_local_preview" in ACTION_REGISTRY
+
+
+def test_enterprise_report_has_no_private_media():
+    director = CreativeDirector()
+    director.create_session("owner-a", category="image_production", prompt="Willow stills")
+    report = build_director_enterprise_report("owner-a", organization_id="org-a", live_round_trip=False)
+    assert report["private_media_included"] is False
+    assert report["scripts_included"] is False
+    assert report["credentials_included"] is False
+    assert report["revenue_confirmed"] is False
+    assert report["evidence_class"] == "simulated_or_local"
+    assert report["commercial_sale"] == "BLOCKED"
+    dumped = json.dumps(report)
+    assert "Magical Forest" not in dumped
+    assert "Mahyen" not in dumped

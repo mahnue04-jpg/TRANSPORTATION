@@ -1,0 +1,117 @@
+"""Isolated original fixtures for Director V2 acceptance categories."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from app.core.nova.creative_studio.director import CreativeDirector
+from app.core.nova.creative_studio.director_acceptance import FIXTURES, render_category_preview
+from app.core.nova.creative_studio.director_longform import render_or_resume_longform
+from app.core.nova.creative_studio.director_protect import ProtectedProjectError
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT", str(tmp_path / "director"))
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ACCEPTANCE_SECONDS", "2")
+    yield
+
+
+def _session(owner: str, category: str, title: str) -> dict:
+    director = CreativeDirector()
+    presented = director.create_session(owner, prompt=title, category=category, mode="guided")
+    director.apply_action(owner, presented["id"], "update_plan", {"category": category, "title": title})
+    director.apply_action(owner, presented["id"], "acknowledge_rights", {"original_or_cleared": True, "consent_acknowledged": True})
+    raw = director.store.get(owner, presented["id"])
+    assert raw is not None
+    return raw
+
+
+def test_fixtures_are_original_and_not_protected():
+    blob = str(FIXTURES)
+    assert "Magical Forest" not in blob
+    assert "Mahyen" not in blob
+    assert "Issa" not in blob
+    assert "Yeawon" not in blob
+    for key in (
+        "social_media_video",
+        "business_commercial",
+        "childrens_story",
+        "music_video",
+        "original_soundtrack",
+        "movie",
+        "business_production_package",
+        "image_production",
+    ):
+        assert key in FIXTURES
+
+
+def test_image_and_soundtrack_artifacts(tmp_path):
+    root = tmp_path / "accept"
+    images = render_category_preview(_session("owner-a", "image_production", "Willow stills"), root)
+    assert images["acceptance_id"] == "A08"
+    for row in images["artifacts"]:
+        if row["kind"] == "image":
+            assert Path(row["path"]).is_file()
+            assert Path(row["path"]).stat().st_size > 100
+    score = render_category_preview(_session("owner-a", "original_soundtrack", "Copper Rail score"), root)
+    assert score["acceptance_id"] == "A05"
+    audio = next(row for row in score["artifacts"] if row["kind"] == "audio")
+    assert Path(audio["path"]).is_file()
+    assert score["quality"]["clipping"] is False
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for local illustrated encodes")
+def test_social_and_commercial_local_mp4(tmp_path):
+    root = tmp_path / "accept"
+    social = render_category_preview(_session("owner-a", "social_media_video", "Harbor Lamp social"), root)
+    video = next(row for row in social["artifacts"] if row["kind"] == "video")
+    assert Path(video["path"]).is_file()
+    assert social["quality"]["genuine_photoreal_motion"] is False
+    assert "harborlamp.example" in social["quality"]["cta"]
+    commercial = render_category_preview(_session("owner-a", "business_commercial", "Northwind Kettle"), root)
+    videos = [row for row in commercial["artifacts"] if row["kind"] == "video"]
+    assert len(videos) == 3
+    assert all(Path(row["path"]).is_file() for row in videos)
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_longform_resume_does_not_redo_verified_chapters(tmp_path):
+    work = tmp_path / "longform"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=6,
+        chapter_count=2,
+        resume=True,
+    )
+    assert first["ok"] is True
+    chapter = Path(first["manifest"]["chapters"][0]["path"])
+    stamp = chapter.stat().st_mtime
+    second = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=6,
+        chapter_count=2,
+        resume=True,
+    )
+    assert second["resumed"] is True or Path(second["output"]["path"]).is_file()
+    assert chapter.stat().st_mtime == stamp
+    joined = Path(second["output"]["path"])
+    assert joined.is_file()
+    duration = float(second["output"]["duration_seconds"])
+    assert abs(duration - 6) <= 2.0
+    assert second["output"]["genuine_photoreal_motion"] is False
+
+
+def test_longform_refuses_protected_title(tmp_path):
+    with pytest.raises(ProtectedProjectError):
+        render_or_resume_longform(
+            tmp_path / "blocked",
+            title="Magical Forest Adventure",
+            total_seconds=4,
+            chapter_count=2,
+        )
