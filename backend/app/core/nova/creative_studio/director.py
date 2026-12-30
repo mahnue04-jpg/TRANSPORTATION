@@ -1039,14 +1039,18 @@ class CreativeDirector:
             return self._export_deliverable(session)
         if action == "cancel":
             session["status"] = "cancelled"
+            has_file = any(
+                row.get("path") or row.get("name") or row.get("filename")
+                for row in session.get("artifacts") or []
+            )
             if session.get("stage") == "rendering":
                 session["preview_epoch"] = int(session.get("preview_epoch") or 0) + 1
-                has_file = any(
-                    row.get("path") or row.get("name") or row.get("filename")
-                    for row in session.get("artifacts") or []
-                )
                 session["stage"] = "review_revise" if has_file else "approved_render"
                 session["next_action"] = "resume_or_export" if has_file else "start_local_preview"
+            elif has_file:
+                session["next_action"] = "resume_or_export"
+            elif session.get("stage") == "approved_render":
+                session["next_action"] = "start_local_preview"
             else:
                 session["next_action"] = "resume_or_export"
             session["stage_board"] = _stage_board(session["stage"])

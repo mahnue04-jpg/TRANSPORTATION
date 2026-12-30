@@ -784,6 +784,39 @@ def test_cancelled_repreview_keeps_the_earlier_cut(monkeypatch):
     assert path.read_bytes() == b"cut-0"
 
 
+def test_cancelled_first_preview_keeps_start_local_preview(monkeypatch):
+    import app.core.nova.creative_studio.director as director_mod
+    import app.core.nova.creative_studio.director_acceptance as acceptance
+
+    def fake_render(session, root, **kwargs):
+        director_mod._cancel_flag(str(session["owner_id"]), str(session["id"])).set()
+        return {
+            "ok": True,
+            "message": "preview",
+            "artifacts": [{"name": "preview.mp4", "kind": "video", "path": "preview.mp4"}],
+        }
+
+    monkeypatch.setattr(acceptance, "render_category_preview", fake_render)
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session, approved = _harbor_ready_for_preview(director)
+    finished = director.apply_action(
+        "owner-a",
+        session["id"],
+        "start_local_preview",
+        {},
+        approval_id=approved["approval"]["id"],
+    )
+    assert finished["status"] == "cancelled"
+    assert finished["stage"] == "approved_render"
+    assert finished["next_action"] == "start_local_preview"
+    assert not any(row.get("name") == "preview.mp4" for row in finished.get("artifacts") or [])
+    cancelled = director.apply_action("owner-a", session["id"], "cancel", {})
+    assert cancelled["status"] == "cancelled"
+    assert cancelled["stage"] == "approved_render"
+    assert cancelled["next_action"] == "start_local_preview"
+
+
 def test_second_preview_while_rendering_does_not_start_another_encode(monkeypatch):
     import threading
 
