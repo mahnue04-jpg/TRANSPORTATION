@@ -331,6 +331,8 @@ PAID_OR_EXTERNAL_ACTIONS = frozenset(
 _STORE_LOCK = threading.Lock()
 _SESSION_LOCKS_GUARD = threading.Lock()
 _SESSION_LOCKS: dict[tuple[str, str], threading.Lock] = {}
+_CANCEL_FLAGS_GUARD = threading.Lock()
+_CANCEL_FLAGS: dict[tuple[str, str], threading.Event] = {}
 
 
 def _session_lock(owner_id: str, session_id: str) -> threading.Lock:
@@ -341,6 +343,16 @@ def _session_lock(owner_id: str, session_id: str) -> threading.Lock:
             lock = threading.Lock()
             _SESSION_LOCKS[key] = lock
         return lock
+
+
+def _cancel_flag(owner_id: str, session_id: str) -> threading.Event:
+    key = (str(owner_id), str(session_id))
+    with _CANCEL_FLAGS_GUARD:
+        flag = _CANCEL_FLAGS.get(key)
+        if flag is None:
+            flag = threading.Event()
+            _CANCEL_FLAGS[key] = flag
+        return flag
 
 
 class DirectorError(Exception):
@@ -790,9 +802,19 @@ class CreativeDirector:
         request_id: str | None = None,
     ) -> dict[str, Any]:
         self.require_enabled()
+        name = str(action or "").strip()
+        if name == "cancel":
+            _cancel_flag(owner_id, session_id).set()
+        if name == "start_local_preview":
+            return self._apply_start_local_preview(
+                owner_id,
+                session_id,
+                payload or {},
+                approval_id=approval_id,
+                request_id=request_id,
+            )
         with _session_lock(owner_id, session_id):
             session = self._session_or_404(owner_id, session_id)
-            name = str(action or "").strip()
             if name in PAID_OR_EXTERNAL_ACTIONS:
                 raise DirectorError(
                     "AUTHORIZATION_BLOCKED",
@@ -827,16 +849,17 @@ class CreativeDirector:
                 raise DirectorError("ACTION_FAILED", f"{name} failed: {type(exc).__name__}. Retry the safe step or skip optional items.") from exc
             session["updated_at"] = _now()
             session["stage_board"] = _stage_board(session["stage"])
-            session.setdefault("jobs", []).append(
-                {
-                    "id": new_id("cjob"),
-                    "kind": name,
-                    "status": "GENERATED" if result.get("ok") is not False else "ERROR",
-                    "request_id": req,
-                    "message": result.get("message") or "",
-                    "updated_at": _now(),
-                }
-            )
+            if name not in {"retry", "back", "cancel", "pause"} or result.get("ok") is not False:
+                session.setdefault("jobs", []).append(
+                    {
+                        "id": new_id("cjob"),
+                        "kind": name,
+                        "status": "GENERATED" if result.get("ok") is not False else "ERROR",
+                        "request_id": req,
+                        "message": result.get("message") or "",
+                        "updated_at": _now(),
+                    }
+                )
             self.store.save(session)
             self._audit(session, action=name, result="ok", request_id=req, approval_id=approval_id)
             presented = self.present(session)
@@ -1007,6 +1030,10 @@ class CreativeDirector:
             if index <= 0:
                 return {"ok": True, "message": "Already at the first stage."}
             previous = DIRECTOR_STAGES[index - 1]
+            skip = {"rendering"}
+            while previous in skip and index > 1:
+                index -= 1
+                previous = DIRECTOR_STAGES[index - 1]
             session["stage"] = previous
             session["status"] = "active"
             session["next_action"] = STAGE_NEXT_ACTION.get(previous, "resume")
@@ -1017,9 +1044,11 @@ class CreativeDirector:
             }
         if action == "retry":
             last_failed = None
+            meta = {"retry", "back", "cancel", "pause"}
             for job in reversed(session.get("jobs") or []):
-                if str(job.get("status") or "") == "ERROR":
-                    last_failed = str(job.get("kind") or "").strip()
+                kind = str(job.get("kind") or "").strip()
+                if str(job.get("status") or "") == "ERROR" and kind not in meta:
+                    last_failed = kind
                     break
             name = last_failed or str(session.get("next_action") or "").strip()
             if name in RENDER_EXPORT_ACTIONS or name in PAID_OR_EXTERNAL_ACTIONS:
@@ -1288,6 +1317,112 @@ class CreativeDirector:
         session.setdefault("change_history", []).append({"at": _now(), "field": "scene", "diff": diff})
         return {"ok": True, "message": "Scene updated. Unrelated scenes were kept. Re-approve before render.", "diff": diff}
 
+    def _apply_start_local_preview(
+        self,
+        owner_id: str,
+        session_id: str,
+        payload: dict[str, Any],
+        *,
+        approval_id: str | None,
+        request_id: str | None,
+    ) -> dict[str, Any]:
+        """Encode without holding the session lock so cancel can land mid-preview."""
+        from app.core.nova.creative_studio.director_acceptance import movie_preview_seconds, render_category_preview
+
+        req = str(request_id or payload.get("request_id") or "").strip() or new_id("req")
+        with _session_lock(owner_id, session_id):
+            session = self._session_or_404(owner_id, session_id)
+            if RELEASE_STOP_ACTIVE and payload.get("lift_release_stop") is True:
+                raise DirectorError(
+                    "RELEASE_STOP",
+                    "Release STOP stays active. Local illustrated preview only.",
+                    http_status=409,
+                )
+            spec = ACTION_REGISTRY.get("start_local_preview")
+            if spec is None:
+                raise DirectorError("UNKNOWN_ACTION", "That Director action is not in the allowlist.")
+            if any(job.get("request_id") == req for job in session.get("jobs") or []):
+                return self.present(session)
+            if spec["requires_approval"]:
+                self._require_fresh_approval(session, approval_id, action="start_local_preview")
+            rights = (session.get("plan") or {}).get("rights") or {}
+            if rights.get("original_or_cleared") is not True:
+                raise DirectorError("RIGHTS_REQUIRED", "Confirm original or rights-cleared fixtures before preview.")
+            if not session.get("studio_project_id"):
+                raise DirectorError("NOT_READY", "Create the private Studio project before a local preview.")
+            session["stage"] = "rendering"
+            session["status"] = "in_progress"
+            session["stage_board"] = _stage_board("rendering")
+            session["updated_at"] = _now()
+            self.store.save(session)
+            _cancel_flag(owner_id, session_id).clear()
+            working = deepcopy(session)
+            kwargs: dict[str, Any] = {}
+            if session.get("category") == "movie":
+                kwargs["longform_seconds"] = movie_preview_seconds()
+        try:
+            result = render_category_preview(working, isolated_media_root(), **kwargs)
+        except ProtectedProjectError as exc:
+            with _session_lock(owner_id, session_id):
+                session = self._session_or_404(owner_id, session_id)
+                session["status"] = "failed"
+                session["stage_board"] = _stage_board(session["stage"], failed=session["stage"])
+                self.store.save(session)
+                self._audit(session, action="start_local_preview", result="error", error_code=exc.code, request_id=req)
+            raise DirectorError(exc.code, exc.message, http_status=403) from exc
+        except DirectorError:
+            raise
+        except Exception as exc:
+            with _session_lock(owner_id, session_id):
+                session = self._session_or_404(owner_id, session_id)
+                session["status"] = "failed"
+                session["stage_board"] = _stage_board(session["stage"], failed=session["stage"])
+                self.store.save(session)
+                self._audit(
+                    session,
+                    action="start_local_preview",
+                    result="error",
+                    error_code=type(exc).__name__,
+                    request_id=req,
+                )
+            raise DirectorError(
+                "ACTION_FAILED",
+                f"start_local_preview failed: {type(exc).__name__}. Retry the safe step or skip optional items.",
+            ) from exc
+        with _session_lock(owner_id, session_id):
+            session = self._session_or_404(owner_id, session_id)
+            session.setdefault("artifacts", []).extend(result.get("artifacts") or [])
+            cancelled = _cancel_flag(owner_id, session_id).is_set() or session.get("status") == "cancelled"
+            if cancelled:
+                session["status"] = "cancelled"
+                session["next_action"] = "resume_or_export"
+                result = {
+                    "ok": True,
+                    "message": "Cancelled. Accepted files were kept.",
+                    "artifacts": session.get("artifacts") or [],
+                }
+            else:
+                session["stage"] = "review_revise"
+                session["next_action"] = "export_deliverable"
+                session["status"] = "in_progress"
+            session["updated_at"] = _now()
+            session["stage_board"] = _stage_board(session["stage"])
+            session.setdefault("jobs", []).append(
+                {
+                    "id": new_id("cjob"),
+                    "kind": "start_local_preview",
+                    "status": "GENERATED",
+                    "request_id": req,
+                    "message": result.get("message") or "",
+                    "updated_at": _now(),
+                }
+            )
+            self.store.save(session)
+            self._audit(session, action="start_local_preview", result="ok", request_id=req, approval_id=approval_id)
+            presented = self.present(session)
+            presented["action_result"] = result
+            return presented
+
     def _start_local_preview(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
         from app.core.nova.creative_studio.director_acceptance import movie_preview_seconds, render_category_preview
 
@@ -1305,6 +1440,17 @@ class CreativeDirector:
             kwargs["longform_seconds"] = movie_preview_seconds()
         result = render_category_preview(session, isolated_media_root(), **kwargs)
         session.setdefault("artifacts", []).extend(result.get("artifacts") or [])
+        owner_id = str(session.get("owner_id") or "")
+        session_id = str(session.get("id") or "")
+        cancelled = bool(owner_id and session_id and _cancel_flag(owner_id, session_id).is_set())
+        if cancelled or session.get("status") == "cancelled":
+            session["status"] = "cancelled"
+            session["next_action"] = "resume_or_export"
+            return {
+                "ok": True,
+                "message": "Cancelled. Accepted files were kept.",
+                "artifacts": result.get("artifacts") or [],
+            }
         session["stage"] = "review_revise"
         session["next_action"] = "export_deliverable"
         session["status"] = "in_progress"

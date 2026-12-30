@@ -29,7 +29,10 @@ test("director script talks only to the flagged v2 API", () => {
   assert.match(html, /id="director-v2-artifacts"/);
   assert.match(js, /\/artifacts\//);
   assert.match(js, /downloadArtifact/);
-  assert.match(js, /setTimeout\(function \(\) \{\s*URL\.revokeObjectURL\(url\);/);
+  assert.match(js, /revokeObjectUrls/);
+  assert.match(js, /replaceVideoPlayer/);
+  assert.match(js, /fileArtifactName/);
+  assert.doesNotMatch(js, /60 \* 1000/);
   assert.doesNotMatch(js, /openai/i);
   assert.doesNotMatch(js, /magical forest/i);
 });
@@ -46,4 +49,9 @@ test("director remounts after in-place auth and ignores stale responses", () => 
   assert.match(html, /id="director-v2-cancel"/);
   assert.match(html, /id="director-v2-next-action"/);
   assert.match(js, /Download your private file/);
+  assert.match(js, /setupSpeech/);
+  assert.match(js, /chooseCategory/);
+  assert.match(js, /inFlightCount/);
+  assert.match(js, /busy \|\| inFlightCount > 0/);
+  assert.match(js, /res\.status === 401/);
 });

@@ -527,6 +527,126 @@ def test_stage_board_marks_future_stages_not_started():
     assert "in_progress" not in {board[stage] for stage in DIRECTOR_STAGES if DIRECTOR_STAGES.index(stage) > 2}
 
 
+def test_back_skips_idle_rendering_stage():
+    director = CreativeDirector()
+    session = director.create_session(
+        "owner-a",
+        prompt="Make a vertical video for Harbor Lamp Co, a fictional lantern shop.",
+        category="social_media_video",
+        mode="guided",
+    )
+    raw = director.store.get("owner-a", session["id"])
+    assert raw is not None
+    raw["stage"] = "review_revise"
+    raw["status"] = "in_progress"
+    raw["next_action"] = "export_deliverable"
+    director.store.save(raw)
+    backed = director.apply_action("owner-a", session["id"], "back", {})
+    assert backed["stage"] == "approved_render"
+    assert backed["next_action"] == "start_local_preview"
+    assert backed["stage"] != "rendering"
+    board = {row["id"]: row["status"] for row in backed["stage_board"]}
+    assert board["rendering"] == "not_started"
+    assert board["approved_render"] == "in_progress"
+
+
+def test_refused_retry_does_not_poison_later_retries():
+    director = CreativeDirector()
+    session = director.create_session(
+        "owner-a",
+        prompt="Make a vertical video for Harbor Lamp Co, a fictional lantern shop.",
+        category="social_media_video",
+        mode="guided",
+    )
+    raw = director.store.get("owner-a", session["id"])
+    assert raw is not None
+    raw["next_action"] = "start_local_preview"
+    director.store.save(raw)
+    first = director.apply_action("owner-a", session["id"], "retry", {})
+    assert (first.get("action_result") or {}).get("ok") is False
+    assert all(job.get("kind") != "retry" for job in first.get("jobs") or [])
+    second = director.apply_action("owner-a", session["id"], "retry", {})
+    assert (second.get("action_result") or {}).get("ok") is False
+    assert all(job.get("kind") != "retry" for job in second.get("jobs") or [])
+    assert "fresh approval" in str((second.get("action_result") or {}).get("message") or "").lower() or "Approve" in str(
+        (second.get("action_result") or {}).get("message") or ""
+    )
+
+
+def test_cancel_during_preview_keeps_cancelled_status(monkeypatch):
+    import threading
+
+    import app.core.nova.creative_studio.director_acceptance as acceptance
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_render(session, root, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return {
+            "ok": True,
+            "message": "preview",
+            "artifacts": [{"name": "preview.mp4", "kind": "video", "path": "preview.mp4"}],
+        }
+
+    monkeypatch.setattr(acceptance, "render_category_preview", fake_render)
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session = director.create_session(
+        "owner-a",
+        prompt="Make a vertical video for Harbor Lamp Co, a fictional lantern shop.",
+        category="social_media_video",
+        mode="guided",
+    )
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "update_plan",
+        {"title": "Harbor Lamp Co evening", "category": "social_media_video"},
+    )
+    director.apply_action("owner-a", session["id"], "create_project", {"title": "Harbor Lamp Co evening"})
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "acknowledge_rights",
+        {"original_or_cleared": True, "consent_acknowledged": True},
+    )
+    approved = director.approve(
+        "owner-a",
+        session["id"],
+        action="start_local_preview",
+        plan_version=director.get_session("owner-a", session["id"])["plan_version"],
+        effect="local_illustrated_preview",
+    )
+    errors: list[BaseException] = []
+    preview_box: dict[str, object] = {}
+
+    def run_preview() -> None:
+        try:
+            preview_box["result"] = director.apply_action(
+                "owner-a",
+                session["id"],
+                "start_local_preview",
+                {},
+                approval_id=approved["approval"]["id"],
+            )
+        except BaseException as exc:  # noqa: BLE001 — capture thread failure for the assertion below
+            errors.append(exc)
+
+    worker = threading.Thread(target=run_preview)
+    worker.start()
+    assert started.wait(5)
+    cancelled = director.apply_action("owner-a", session["id"], "cancel", {})
+    assert cancelled["status"] == "cancelled"
+    release.set()
+    worker.join(10)
+    assert errors == []
+    final = director.get_session("owner-a", session["id"])
+    assert final["status"] == "cancelled"
+    assert final["stage"] != "review_revise"
+
+
 def test_guidance_uses_plain_language_and_back_retry_cancel():
     director = CreativeDirector()
     session = director.create_session(

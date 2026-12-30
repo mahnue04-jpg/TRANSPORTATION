@@ -442,7 +442,7 @@ button.btn-primary {
 :root { --bg:#f4f7f8; --ink:#17293b; --muted:#536677; --card:#fff; --line:#dce5e8; --accent:#087f73; }
 html, body {max-width:100%; overflow-x:clip;}
 body {background:var(--bg); font-family: "Segoe UI", system-ui, sans-serif;}
-.studio-header {max-width:none; padding:1rem 2rem; background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; position:sticky; top:0; z-index:50;}
+.studio-header {max-width:none; padding:1rem 2rem; background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap;}
 .studio-header .amicor-brand-lockup {display:flex;align-items:center;gap:.75rem;}
 .studio-header .amicor-logo-full {width:112px;max-height:55px;object-fit:contain;}
 .studio-header .brand-kicker {margin:0;font-size:.7rem;letter-spacing:.11em;color:var(--accent);font-weight:700;}

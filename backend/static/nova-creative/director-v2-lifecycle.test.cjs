@@ -37,12 +37,25 @@ function element(id) {
       if (this.hasAttribute(name)) this.removeAttribute(name);
       else this.setAttribute(name, "");
     },
-    addEventListener: function () {},
+    listeners: [],
+    addEventListener: function (name, fn) { this.listeners.push({ name: name, fn: fn }); },
     appendChild: function (child) { this.children.push(child); return child; },
-    remove: function () {},
+    remove: function () {
+      this.removed = true;
+    },
     focus: function () {},
-    click: function () {},
+    click: function () {
+      this.listeners.forEach(function (row) { if (row.name === "click") row.fn(); });
+    },
     querySelectorAll: function () { return []; },
+    querySelector: function (sel) {
+      if (sel === "video") {
+        return this.children.find(function (child) {
+          return String(child.tagName || "").toLowerCase() === "video";
+        }) || null;
+      }
+      return null;
+    },
   };
 }
 
@@ -113,6 +126,7 @@ function loadDirector(fetchImpl) {
 
 test("sticky Director panel no longer covers the header", () => {
   assert.doesNotMatch(css, /position:\s*sticky;\s*bottom:\s*0/);
+  assert.doesNotMatch(css, /\.studio-header\s*\{[^}]*position:\s*sticky/);
   assert.match(css, /min-height:\s*44px/);
 });
 
@@ -122,6 +136,64 @@ test("studio login remounts Director and skips repeat 403 guardrails", () => {
   assert.match(creative, /studioOwnerDenied/);
   assert.match(creative, /isOwnerDeniedError/);
   assert.match(creative, /clearBanner/);
+});
+
+test("idle restored session keeps Cancel off, skips nameless artifacts, and 401 tears down", async () => {
+  let calls = 0;
+  const loaded = loadDirector(async function (url) {
+    calls += 1;
+    const path = String(url);
+    if (path.includes("/status") && calls === 1) {
+      return {
+        ok: true,
+        json: async function () {
+          return {
+            enabled: true,
+            categories: [{ id: "social_media_video", label: "Social video" }],
+          };
+        },
+      };
+    }
+    if (path.includes("/sessions/") && !path.includes("/actions")) {
+      return {
+        ok: true,
+        json: async function () {
+          return {
+            id: "cdir_1",
+            stage: "plan",
+            status: "active",
+            category: "social_media_video",
+            stage_board: [{ id: "idea", status: "completed" }, { id: "plan", status: "in_progress" }],
+            jobs: [{ kind: "retry", status: "ERROR" }],
+            artifacts: [{ kind: "script", title: "Script" }],
+            guidance: { next_action: "update_plan", next_action_label: "Review the production plan." },
+          };
+        },
+      };
+    }
+    return {
+      ok: false,
+      status: 401,
+      json: async function () { return { detail: "expired" }; },
+    };
+  });
+  loaded.window.SpeechRecognition = function () {
+    this.lang = "";
+    this.start = function () {};
+  };
+  loaded.store.amicor_identity = JSON.stringify({ accessToken: "tenant-a" });
+  loaded.store.amicor_nova_creative_director_v2_session = "cdir_1";
+  const api = loaded.context.window.AmiCorDirectorV2;
+  await api.boot();
+  assert.equal(loaded.nodes["director-v2-panel"].hidden, false);
+  assert.equal(loaded.nodes["director-v2-cancel"].disabled, true);
+  assert.equal(loaded.nodes["director-v2-retry"].hidden, true);
+  assert.equal(loaded.nodes["director-v2-artifacts"].children.length, 0);
+  assert.equal(loaded.nodes["director-v2-speak"].hidden, false);
+  loaded.store.amicor_nova_creative_director_v2_session = "cdir_1";
+  await api.boot();
+  assert.equal(loaded.nodes["director-v2-panel"].hidden, true);
+  assert.equal(loaded.nodes["director-v2-cancel"].disabled, true);
 });
 
 test("generation bump drops stale Director responses", async () => {

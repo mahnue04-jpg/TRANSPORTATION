@@ -82,6 +82,16 @@ def test_director_panel_is_present_but_hidden_by_default():
     assert "/onboarding" in JS
     assert "/approve" in JS
     assert "No project selected. Create or select one from Dashboard." not in CREATIVE_JS
+    assert "setupSpeech" in JS
+    assert "inFlightCount" in JS
+    assert "chooseCategory" in JS
+    assert "fileArtifactName" in JS
+    assert "replaceVideoPlayer" in JS
+    assert "busy || inFlightCount > 0" in JS
+    assert "60 * 1000" not in JS
+    assert "SpeechRecognition" in JS
+    assert "res.status === 401" in JS
+    assert "position:sticky;top:0;z-index:50" not in CSS.replace(" ", "")
 
 
 def test_director_js_does_not_call_paid_providers():

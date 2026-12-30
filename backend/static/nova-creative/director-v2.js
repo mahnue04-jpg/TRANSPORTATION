@@ -12,6 +12,9 @@
   var abortController = null;
   var lastSafeAction = "";
   var objectUrls = [];
+  var inFlightCount = 0;
+  var speechBound = false;
+  var META_ACTIONS = { retry: true, back: true, cancel: true, pause: true };
 
   function $(id) { return document.getElementById(id); }
   function token() {
@@ -174,6 +177,9 @@
       error.status = res.status;
       error.code = (body && (body.code || body.error_code)) || "";
       error.body = body;
+      if (res.status === 401) {
+        teardown({ signedOut: true, keepStoredSession: true });
+      }
       throw error;
     }
     return body;
@@ -246,9 +252,7 @@
       button.setAttribute("aria-pressed", lastState && lastState.category === row.id ? "true" : "false");
       button.textContent = row.label || row.id;
       button.addEventListener("click", function () {
-        document.querySelectorAll(".director-v2-category").forEach(function (node) {
-          node.setAttribute("aria-pressed", node === button ? "true" : "false");
-        });
+        chooseCategory(row.id);
       });
       host.appendChild(button);
     });
@@ -265,16 +269,32 @@
       host.appendChild(item);
     });
   }
+  function isVideoArtifact(row) {
+    var kind = String((row && (row.kind || row.type || row.media_type)) || "").toLowerCase();
+    var name = String((row && (row.name || row.filename || "")) || "").toLowerCase();
+    return kind.indexOf("video") >= 0 || kind === "mp4" || /\.mp4($|\?)/.test(name);
+  }
+  function fileArtifactName(row) {
+    return row && (row.name || row.filename) ? String(row.name || row.filename) : "";
+  }
   function renderArtifacts(rows) {
     var host = $("director-v2-artifacts");
     if (!host) return;
+    var existingPlayer = host.querySelector("video");
     host.innerHTML = "";
+    if (existingPlayer) host.appendChild(existingPlayer);
     (rows || []).forEach(function (row) {
+      var name = fileArtifactName(row);
+      if (!name) return;
       var link = document.createElement("button");
       link.type = "button";
       link.className = "director-v2-chip";
-      link.textContent = "Download " + (row.name || row.title || row.kind || "private file");
-      link.addEventListener("click", function () { downloadArtifact(row); });
+      link.textContent = "Download " + (row.title || name);
+      link.addEventListener("click", function () {
+        downloadArtifact(row).catch(function (err) {
+          setStatus((err && err.message) || "Private download failed.");
+        });
+      });
       host.appendChild(link);
     });
   }
@@ -290,15 +310,17 @@
     var board = (state && state.stage_board) || [];
     var canGoBack = board.some(function (row) { return row.status === "completed"; });
     var failed = !!(state && (state.status === "failed" || lastSafeAction && state.status === "active" && state.guidance && false));
-    var retryable = !!(state && (state.status === "failed" || (state.jobs || []).some(function (job) { return job.status === "ERROR"; })));
-    var busy = !!(state && (state.stage === "rendering" || state.status === "rendering"));
+    var retryable = !!(state && (state.status === "failed" || (state.jobs || []).some(function (job) {
+      return job.status === "ERROR" && !META_ACTIONS[job.kind];
+    })));
+    var busy = !!(state && (state.stage === "rendering" || state.status === "rendering" || state.status === "in_progress" && state.stage === "rendering"));
     setControlEnabled("director-v2-back", hasSession && canGoBack);
     if (retryBtn) {
       retryBtn.hidden = !retryable;
       retryBtn.disabled = !retryable;
       retryBtn.setAttribute("aria-disabled", retryable ? "false" : "true");
     }
-    setControlEnabled("director-v2-cancel", hasSession && (busy || !!abortController));
+    setControlEnabled("director-v2-cancel", hasSession && (busy || inFlightCount > 0));
     void failed;
   }
   function applyState(state) {
@@ -358,11 +380,15 @@
     }
     return status;
   }
-  async function ensureSession(generation) {
+  async function ensureSession(generation, category) {
     if (sessionId) return sessionId;
     var created = await api("/api/nova/creative/director/v2/sessions", {
       method: "POST",
-      body: { prompt: ($("director-v2-input") && $("director-v2-input").value) || "", mode: ($("director-v2-mode") && $("director-v2-mode").value) || "guided" },
+      body: {
+        prompt: ($("director-v2-input") && $("director-v2-input").value) || "",
+        mode: ($("director-v2-mode") && $("director-v2-mode").value) || "guided",
+        category: category || selectedCategory() || undefined
+      },
       generation: generation,
     });
     if (created && created.__stale) return "";
@@ -372,6 +398,16 @@
   function selectedCategory() {
     var pressed = document.querySelector(".director-v2-category[aria-pressed='true']");
     return pressed ? pressed.dataset.category : "";
+  }
+  function chooseCategory(category) {
+    if (!category) return Promise.resolve();
+    document.querySelectorAll(".director-v2-category").forEach(function (node) {
+      node.setAttribute("aria-pressed", node.dataset.category === category ? "true" : "false");
+    });
+    if (!sessionId) {
+      return withStatus(function () { return ensureSession(requestGeneration, category); });
+    }
+    return withStatus(function () { return runAction("update_plan", { category: category }); });
   }
   async function sendMessage() {
     var generation = requestGeneration;
@@ -432,43 +468,60 @@
   async function downloadArtifact(row) {
     if (!row || !sessionId) return;
     var generation = requestGeneration;
-    var headers = {};
-    if (token()) headers.Authorization = "Bearer " + token();
-    var fetchOpts = { headers: headers };
-    if (abortController && abortController.signal) fetchOpts.signal = abortController.signal;
-    var name = row.name || row.id;
-    if (!name) return;
-    var res = await fetch(
-      "/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/artifacts/" + encodeURIComponent(name),
-      fetchOpts
-    );
-    if (!isCurrent(generation)) return;
-    if (!res.ok) {
-      var body = null;
-      try { body = await res.json(); } catch (err) { body = null; }
-      var detail = (body && (body.detail || body.message)) || ("Private download failed (" + res.status + ").");
-      throw new Error(typeof detail === "string" ? detail : "Private download failed.");
+    var name = fileArtifactName(row);
+    if (!name) {
+      setStatus("That item is not a downloadable file.");
+      return;
     }
-    var blob = await res.blob();
-    if (!isCurrent(generation)) return;
-    var url = URL.createObjectURL(blob);
-    objectUrls.push(url);
-    var link = document.createElement("a");
-    link.href = url;
-    link.download = row.filename || row.name || (row.title || "private-file") + (row.kind === "video" ? ".mp4" : "");
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(function () {
-      URL.revokeObjectURL(url);
-      objectUrls = objectUrls.filter(function (item) { return item !== url; });
-    }, 60 * 1000);
+    try {
+      var headers = {};
+      if (token()) headers.Authorization = "Bearer " + token();
+      var fetchOpts = { headers: headers };
+      if (abortController && abortController.signal) fetchOpts.signal = abortController.signal;
+      var res = await fetch(
+        "/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/artifacts/" + encodeURIComponent(name),
+        fetchOpts
+      );
+      if (!isCurrent(generation)) return;
+      if (!res.ok) {
+        if (res.status === 401) {
+          teardown({ signedOut: true, keepStoredSession: true });
+          return;
+        }
+        var body = null;
+        try { body = await res.json(); } catch (err) { body = null; }
+        var detail = (body && (body.detail || body.message)) || ("Private download failed (" + res.status + ").");
+        throw new Error(typeof detail === "string" ? detail : "Private download failed.");
+      }
+      var blob = await res.blob();
+      if (!isCurrent(generation)) return;
+      var url = URL.createObjectURL(blob);
+      objectUrls.push(url);
+      var link = document.createElement("a");
+      link.href = url;
+      link.download = row.filename || row.name || (row.title || "private-file") + (isVideoArtifact(row) ? ".mp4" : "");
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      if (isVideoArtifact(row)) {
+        replaceVideoPlayer(url);
+      }
+    } catch (err) {
+      if (!isCurrent(generation)) return;
+      if (err && err.name === "AbortError") return;
+      setStatus((err && err.message) || "Private download failed.");
+    }
+  }
+  function replaceVideoPlayer(url) {
+    var host = $("director-v2-artifacts");
+    if (!host) return;
+    var existing = host.querySelector("video");
+    if (existing) existing.remove();
     var player = document.createElement("video");
     player.controls = true;
     player.src = url;
     player.setAttribute("aria-label", "Private Director playback");
-    var host = $("director-v2-artifacts");
-    if (host) host.appendChild(player);
+    host.appendChild(player);
   }
   async function beginDemo() {
     var generation = requestGeneration;
@@ -512,23 +565,51 @@
   }
   async function withStatus(work) {
     var generation = requestGeneration;
+    inFlightCount += 1;
     setBusy(true);
+    updateControls(lastState);
     try {
       await work();
     } catch (err) {
       if (!isCurrent(generation)) return;
+      if (err && err.status === 401) {
+        teardown({ signedOut: true, keepStoredSession: true });
+        return;
+      }
       setStatus(err.message || "Director request failed.");
-      if ($("director-v2-retry")) {
+      if ($("director-v2-retry") && (!err || err.status !== 401)) {
         $("director-v2-retry").hidden = false;
         setControlEnabled("director-v2-retry", true);
       }
     } finally {
-      if (isCurrent(generation)) setBusy(false);
+      inFlightCount = Math.max(0, inFlightCount - 1);
+      if (isCurrent(generation)) {
+        setBusy(false);
+        updateControls(lastState);
+      }
     }
+  }
+  function setupSpeech() {
+    if (speechBound) return;
+    var Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var button = $("director-v2-speak");
+    if (!Speech || !button) return;
+    speechBound = true;
+    button.hidden = false;
+    button.addEventListener("click", function () {
+      var rec = new Speech();
+      rec.lang = "en-US";
+      rec.onresult = function (event) {
+        var input = $("director-v2-input");
+        if (input) input.value = event.results[0][0].transcript;
+      };
+      rec.start();
+    });
   }
   function bindUi() {
     if (listenersBound) return;
     listenersBound = true;
+    setupSpeech();
     if ($("director-v2-toggle")) $("director-v2-toggle").addEventListener("click", function () {
       var body = $("director-v2-body");
       var open = body && body.hasAttribute("hidden");
@@ -556,6 +637,7 @@
     });
     if ($("director-v2-cancel")) $("director-v2-cancel").addEventListener("click", function () {
       bumpGeneration();
+      inFlightCount = 0;
       withStatus(function () { return runAction("cancel", {}); });
     });
     if ($("director-v2-mode")) $("director-v2-mode").addEventListener("change", function () {
