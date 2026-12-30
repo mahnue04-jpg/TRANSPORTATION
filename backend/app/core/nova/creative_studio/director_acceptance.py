@@ -174,12 +174,18 @@ def _session_fixture(category: str, session: dict[str, Any]) -> dict[str, Any]:
         color = row.get("color")
         if not (isinstance(color, (list, tuple)) and len(color) == 3):
             color = fallback
-        painted.append({"name": name[:40], "color": tuple(int(c) for c in color)})
+        else:
+            try:
+                color = tuple(max(0, min(255, int(c))) for c in color)
+            except (TypeError, ValueError):
+                color = fallback
+        painted.append({"name": name[:40], "color": tuple(color)})
     if painted:
         fx["characters"] = painted
         fx["character"] = painted[0]
     if category != "movie" and plan.get("duration_seconds"):
-        fx["seconds"] = float(plan["duration_seconds"])
+        fixture_cap = float(FIXTURES[category].get("seconds") or 180)
+        fx["seconds"] = min(max(float(plan["duration_seconds"]), 1.0), fixture_cap)
     prompt = str(session.get("prompt") or plan.get("prompt") or "").strip()
     if prompt and fx.get("captions"):
         captions = list(fx["captions"])
@@ -336,12 +342,13 @@ def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     burn_caption(still, captioned, fx["captions"][0])
     seconds = _test_seconds(fx["seconds"])
     write_score_wav(audio, seconds=seconds, mood="warm", genre="instrumental")
+    marks = [0.0, seconds * 40 / 150, seconds * 90 / 150, seconds]
     write_srt(
         work / "A03-pip-paper-moon.srt",
         [
-            (0, 40, fx["captions"][0]),
-            (40, 90, fx["captions"][1]),
-            (90, 150, fx["captions"][2]),
+            (marks[0], max(marks[1], 0.2), fx["captions"][0]),
+            (min(marks[1], seconds), min(max(marks[2], marks[1] + 0.2), seconds), fx["captions"][1]),
+            (min(marks[2], seconds), seconds, fx["captions"][2]),
         ],
     )
     probe = encode_still_video(

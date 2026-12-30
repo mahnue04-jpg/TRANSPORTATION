@@ -96,7 +96,7 @@ A07 ZIP members (full-duration package): `brand-brief.txt`, `caption/A01-harbor-
 
 | Suite | Result |
 |---|---|
-| `tests/test_nova_creative_director_v2.py` + `_http.py` + `_ui.py` + `_acceptance.py` | **23 passed** (re-run this turn, 11.69s) |
+| `tests/test_nova_creative_director_v2.py` + `_http.py` + `_ui.py` + `_acceptance.py` | **35 passed** (Bugbot round 2; 23.32s) |
 | `node --test static/nova-creative/director-v2.test.cjs` | **3 passed** |
 | `tests/test_nova_creative_movie_studio.py` + `tests/test_nova_creative_v3_unified.py` | **54 passed** (legacy subset, `--maxfail=5`) |
 | Human A/V review of illustrated still+score quality | **NOT RUN** |
@@ -134,3 +134,13 @@ Target existing staging service only after independent owner review. Rollback re
 - Whether A06 1800s local encode should be run later (zero extra spend, long ffmpeg).
 - Whether a live model may ever be enabled (would be billable — stop before that).
 - Staging/production remain unauthorized until Saye and Sherita independently review.
+
+## 10. Bugbot round 2 (this turn)
+
+Review comments on `5e1ce06e` addressed on this branch:
+
+- Long-form chapter resume now requires a `plan_key` fingerprint (title, duration, chapter count, character names). Title/cast/duration changes rebuild instead of joining the previous stills.
+- `update_plan` caps `duration_seconds` (movie 1800s, other categories at the category default). Preview overlay also caps non-movie duration to the fixture.
+- Reused Studio projects call `update_project` with the current title/type/audience.
+- Story captions scale to the encoded duration (full-duration 40/90/150 preserved).
+- Invalid character colors fall back instead of aborting `int()`.

@@ -101,12 +101,19 @@ def render_or_resume_longform(
     assert_not_protected(title=title, extra_text=json_safe(characters), operation="longform_render")
     work = work.resolve()
     work.mkdir(parents=True, exist_ok=True)
+    plan_key = {
+        "title": title,
+        "total_seconds": round(float(total_seconds), 3),
+        "chapter_count": int(chapter_count),
+        "characters": [str((row or {}).get("name") or "") for row in (characters or [])],
+    }
     manifest = load_manifest(work) if resume else {
         "schema": "amicor_director_longform_v1",
         "chapters": [],
         "joined": None,
         "status": "planned",
     }
+    same_plan = bool(resume and manifest.get("plan_key") == plan_key)
     planned = plan_chapters(
         title=title,
         total_seconds=total_seconds,
@@ -114,17 +121,19 @@ def render_or_resume_longform(
         width=width,
         height=height,
     )
-    existing = {row.get("id"): row for row in manifest.get("chapters") or []}
+    existing = {row.get("id"): row for row in manifest.get("chapters") or []} if same_plan else {}
     chapters_out: list[dict[str, Any]] = []
     for spec in planned:
         previous = existing.get(spec["id"]) or {}
         chapter_dir = work / spec["id"]
         video_path = chapter_dir / f"{spec['id']}.mp4"
         if (
-            resume
+            same_plan
             and previous.get("status") == "verified"
             and video_path.is_file()
             and previous.get("sha256") == sha256_file(video_path)
+            and abs(float(previous.get("duration_seconds") or 0) - float(spec["duration_seconds"])) <= 0.05
+            and previous.get("title") == spec["title"]
         ):
             chapters_out.append(previous)
             continue
@@ -173,12 +182,13 @@ def render_or_resume_longform(
             "probe": encoded,
         }
         chapters_out.append(verified)
+        manifest["plan_key"] = plan_key
         manifest["chapters"] = chapters_out
         manifest["status"] = "rendering"
         save_manifest(work, manifest)
 
     joined_path = work / "longform-joined.mp4"
-    if resume and manifest.get("joined") and Path(str(manifest["joined"].get("path") or "")).is_file():
+    if same_plan and manifest.get("joined") and Path(str(manifest["joined"].get("path") or "")).is_file():
         joined_file = Path(manifest["joined"]["path"])
         joined_duration = float(manifest["joined"].get("duration_seconds") or 0)
         checksum_ok = manifest["joined"].get("sha256") == sha256_file(joined_file)
@@ -193,6 +203,7 @@ def render_or_resume_longform(
             "JOIN_DURATION",
             f"Joined duration {duration} was outside ±2s of planned {total_seconds}.",
         )
+    manifest["plan_key"] = plan_key
     manifest["chapters"] = chapters_out
     manifest["joined"] = {
         "path": str(joined_path),

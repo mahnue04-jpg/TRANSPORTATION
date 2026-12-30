@@ -235,9 +235,31 @@ def test_update_plan_reuses_existing_studio_project():
     )
     again = director.apply_action("owner-a", session["id"], "create_project", {"title": "Harbor Lamp Co evening revised"})
     assert again["studio_project_id"] == project_id
-    assert len(studio.list_projects("owner-a")) == 1
+    listed = studio.list_projects("owner-a")
+    assert len(listed) == 1
+    assert listed[0]["title"] == "Harbor Lamp Co evening revised"
     raw = director.store.get("owner-a", session["id"])
     assert raw["next_action"] == "generate_script"
+
+
+def test_plan_duration_is_capped_for_non_movie():
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="social_media_video")
+    updated = director.apply_action(
+        "owner-a",
+        session["id"],
+        "update_plan",
+        {"category": "social_media_video", "title": "Harbor Lamp Co evening", "duration_seconds": 99999},
+    )
+    assert updated["plan"]["duration_seconds"] == 45
+    movie = director.create_session("owner-a", category="movie")
+    movie_plan = director.apply_action(
+        "owner-a",
+        movie["id"],
+        "update_plan",
+        {"category": "movie", "title": "The Lantern Cartographers", "duration_seconds": 99999},
+    )
+    assert movie_plan["plan"]["duration_seconds"] == 1800
 
 
 def test_automatic_message_does_not_rewind_after_rights():

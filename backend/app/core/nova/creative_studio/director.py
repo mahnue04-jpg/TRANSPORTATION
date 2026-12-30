@@ -25,6 +25,7 @@ from app.core.nova.creative_studio.flags import RELEASE_STOP_ACTIVE, director_v2
 from app.core.nova.creative_studio.generation import generate_content_pack
 from app.core.nova.creative_studio.models import new_id
 from app.core.nova.creative_studio.safety import BLOCK, screen_creative_text
+from app.core.nova.creative_studio.service import CreativeStudioError
 
 DIRECTOR_MODES = ("guided", "automatic", "professional")
 DEFAULT_MODE = "guided"
@@ -922,7 +923,12 @@ class CreativeDirector:
                 raise DirectorError("CAST_LIMIT", "Show the engine limit instead of dropping cast silently.")
             plan["characters"] = characters
         if "duration_seconds" in payload and payload["duration_seconds"] is not None:
-            plan["duration_seconds"] = int(payload["duration_seconds"])
+            try:
+                duration = int(payload["duration_seconds"])
+            except (TypeError, ValueError) as exc:
+                raise DirectorError("INVALID_INPUT", "duration_seconds must be an integer") from exc
+            cap = 1800 if category == "movie" else int(DIRECTOR_CATEGORIES[category].get("duration_seconds") or 180)
+            plan["duration_seconds"] = max(1, min(duration, cap))
         plan["version"] = int(plan.get("version") or 1) + 1
         session["plan"] = plan
         session["plan_version"] = int(session.get("plan_version") or 0) + 1
@@ -943,11 +949,26 @@ class CreativeDirector:
         session["title"] = title
         session["plan"]["title"] = title
         if session.get("studio_project_id"):
+            if self.studio is not None:
+                try:
+                    self.studio.update_project(
+                        session["owner_id"],
+                        session["studio_project_id"],
+                        {
+                            "title": title,
+                            "project_type": spec["studio_project_type"],
+                            "platform": spec["platform"],
+                            "objective": session.get("prompt") or title,
+                            "audience": session["plan"].get("audience") or "",
+                        },
+                    )
+                except CreativeStudioError:
+                    pass
             session["stage"] = "script_storyboard"
             session["next_action"] = "generate_script"
             return {
                 "ok": True,
-                "message": "Using the existing private Studio project. The plan was not duplicated.",
+                "message": "Using the existing private Studio project. Title and plan metadata were updated; the project was not duplicated.",
                 "studio_project_id": session["studio_project_id"],
             }
         if self.studio is not None:

@@ -9,6 +9,7 @@ import pytest
 from app.core.nova.creative_studio.director import CreativeDirector
 from app.core.nova.creative_studio.director_acceptance import (
     FIXTURES,
+    _session_fixture,
     movie_preview_seconds,
     render_category_preview,
 )
@@ -32,6 +33,20 @@ def _session(owner: str, category: str, title: str) -> dict:
     raw = director.store.get(owner, presented["id"])
     assert raw is not None
     return raw
+
+
+def test_session_fixture_falls_back_on_invalid_character_colors():
+    session = {
+        "title": "Pip and the Paper Moon",
+        "plan": {
+            "title": "Pip and the Paper Moon",
+            "characters": [{"name": "Pip Quill", "color": ["navy", None, 12]}],
+            "duration_seconds": 10,
+        },
+    }
+    fx = _session_fixture("childrens_story", session)
+    assert fx["characters"][0]["name"] == "Pip Quill"
+    assert fx["characters"][0]["color"] == FIXTURES["childrens_story"]["characters"][0]["color"]
 
 
 def test_fixtures_are_original_and_not_protected():
@@ -109,6 +124,32 @@ def test_longform_resume_does_not_redo_verified_chapters(tmp_path):
     duration = float(second["output"]["duration_seconds"])
     assert abs(duration - 6) <= 2.0
     assert second["output"]["genuine_photoreal_motion"] is False
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_longform_rebuilds_when_title_changes(tmp_path):
+    work = tmp_path / "longform-title"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    chapter = Path(first["manifest"]["chapters"][0]["path"])
+    stamp = chapter.stat().st_mtime
+    changed = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers revised",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+        characters=[{"name": "Wren Solace"}],
+    )
+    rebuilt = Path(changed["manifest"]["chapters"][0]["path"])
+    assert rebuilt.is_file()
+    assert rebuilt.stat().st_mtime >= stamp
+    assert changed.get("resumed") is not True
 
 
 def test_movie_preview_defaults_to_short_not_1800():
