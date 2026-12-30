@@ -238,7 +238,8 @@ def _session_fixture(category: str, session: dict[str, Any]) -> dict[str, Any]:
 
 
 def _category_work(root: Path, session: dict[str, Any]) -> Path:
-    folder = root / session["owner_id"] / session["id"] / "acceptance"
+    epoch = int(session.get("preview_epoch") or 0)
+    folder = root / str(session.get("owner_id") or "owner") / str(session.get("id") or "session") / f"acceptance-{epoch}"
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 

@@ -618,12 +618,13 @@ def test_longform_join_uses_chapter_open_seam_repair():
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg required")
-def test_repair_chapter_open_seams_replaces_black_opener(tmp_path: Path):
+@pytest.mark.parametrize("fps", [8, 10])
+def test_repair_chapter_open_seams_replaces_black_opener(tmp_path: Path, fps: int):
     import subprocess
 
     from PIL import Image
 
-    from app.core.nova.creative_studio.director_media import repair_chapter_open_seams
+    from app.core.nova.creative_studio.director_media import _stream_fps, repair_chapter_open_seams
 
     part1 = tmp_path / "part1.mp4"
     black = tmp_path / "black.mp4"
@@ -640,15 +641,15 @@ def test_repair_chapter_open_seams_replaces_black_opener(tmp_path: Path):
                 "-f",
                 "lavfi",
                 "-i",
-                f"color=c={color}:s=320x180:d={seconds}:r=8",
+                f"color=c={color}:s=320x180:d={seconds}:r={fps}",
                 "-c:v",
                 "libx264",
                 "-pix_fmt",
                 "yuv420p",
                 "-g",
-                "8",
+                str(fps),
                 "-keyint_min",
-                "8",
+                str(fps),
                 str(path),
             ],
             check=False,
@@ -659,7 +660,7 @@ def test_repair_chapter_open_seams_replaces_black_opener(tmp_path: Path):
         assert result.returncode == 0 and path.is_file()
 
     _color(part1, "red", "1")
-    _color(black, "black", "0.125")
+    _color(black, "black", f"{1.0 / fps:.3f}")
     _color(blue, "blue", "1")
     listing.write_text(f"file '{black.resolve()}'\nfile '{blue.resolve()}'\n", encoding="utf-8")
     concat = subprocess.run(
@@ -694,6 +695,7 @@ def test_repair_chapter_open_seams_replaces_black_opener(tmp_path: Path):
     assert concat.returncode == 0 and part2.is_file()
     repair_chapter_open_seams([part1, part2], joined, work=tmp_path / "join", replace=True)
     assert joined.is_file()
+    assert _stream_fps(part1) == fps
     frame = tmp_path / "open.png"
     extract = subprocess.run(
         ["ffmpeg", "-y", "-ss", "1.2", "-i", str(joined), "-frames:v", "1", str(frame)],

@@ -653,6 +653,19 @@ def test_cancel_during_preview_keeps_cancelled_status(monkeypatch):
     assert final["stage"] != "rendering"
 
 
+def test_cancelled_preview_restart_writes_a_new_acceptance_dir():
+    from app.core.nova.creative_studio.director_acceptance import _category_work
+
+    first = {"owner_id": "owner-a", "id": "cdir_test", "preview_epoch": 1}
+    second = {"owner_id": "owner-a", "id": "cdir_test", "preview_epoch": 2}
+    root = Path("/tmp/amicor-director-v2-epoch-dirs")
+    a = _category_work(root, first)
+    b = _category_work(root, second)
+    assert a != b
+    assert a.name == "acceptance-1"
+    assert b.name == "acceptance-2"
+
+
 def test_second_preview_while_rendering_does_not_start_another_encode(monkeypatch):
     import threading
 

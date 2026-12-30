@@ -1019,6 +1019,7 @@ class CreativeDirector:
         if action == "cancel":
             session["status"] = "cancelled"
             if session.get("stage") == "rendering":
+                session["preview_epoch"] = int(session.get("preview_epoch") or 0) + 1
                 has_file = any(
                     row.get("path") or row.get("name") or row.get("filename")
                     for row in session.get("artifacts") or []
