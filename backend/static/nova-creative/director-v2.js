@@ -27,6 +27,7 @@
   }
   function bumpGeneration() {
     requestGeneration += 1;
+    inFlightCount = 0;
     if (abortController && typeof abortController.abort === "function") {
       try { abortController.abort(); } catch (err) {}
     }
@@ -413,7 +414,9 @@
       sessionId = state.id;
       try { localStorage.setItem(SESSION_KEY, sessionId); } catch (err) {}
     }
-    if (state && state.category === "movie" && state.pending_full_length) {
+    if (state && state.action_result && state.action_result.full_length === true) {
+      pendingFullLength = false;
+    } else if (state && state.category === "movie" && state.pending_full_length) {
       pendingFullLength = true;
     }
     renderGuidance(state);
@@ -559,10 +562,10 @@
       generation: generation,
     });
     if (presented && presented.__stale) return;
-    applyState(presented);
     if (action === "export_deliverable" && presented && presented.action_result && presented.action_result.full_length === true) {
       pendingFullLength = false;
     }
+    applyState(presented);
     if (
       presented &&
       presented.stage === "rendering" &&

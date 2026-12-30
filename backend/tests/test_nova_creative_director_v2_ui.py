@@ -118,6 +118,8 @@ def test_director_panel_is_present_but_hidden_by_default():
     assert 'pendingFullLength || (state && (state.status === "failed"' in JS
     assert "state.pending_full_length" in JS
     assert 'state.category === "movie" && state.pending_full_length' in JS
+    assert "action_result.full_length === true" in JS
+    assert "inFlightCount = 0" in JS
     assert "if (isCurrent(generation)) {\n        inFlightCount = Math.max(0, inFlightCount - 1)" in JS
     assert 'return runAction("back", {})' in JS
     assert JS.count("bumpGeneration();") >= 2

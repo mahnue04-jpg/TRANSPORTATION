@@ -1238,6 +1238,7 @@ class CreativeDirector:
             return {"ok": True, "message": "Paused. Refresh or sign in again to resume this project."}
         if action == "back":
             session["pending_full_length"] = False
+            _cancel_flag(str(session.get("owner_id") or ""), str(session.get("id") or "")).clear()
             current = session.get("stage") or "idea"
             index = DIRECTOR_STAGES.index(current) if current in DIRECTOR_STAGES else 0
             if index <= 0:
@@ -1271,6 +1272,7 @@ class CreativeDirector:
                 }
             if name in ACTION_REGISTRY and name not in {"retry", "back", "cancel", "pause"}:
                 session["status"] = "active"
+                _cancel_flag(str(session.get("owner_id") or ""), str(session.get("id") or "")).clear()
                 return self._dispatch(session, name, payload, request_id=request_id)
             return {"ok": True, "message": "Nothing to retry. Continue from the next step shown."}
         raise DirectorError("UNKNOWN_ACTION", "That Director action is not in the allowlist.")
@@ -1903,7 +1905,7 @@ class CreativeDirector:
                 )
             if session.get("category") != "movie":
                 raise DirectorError("NOT_READY", "Full-length export is only for a movie session.")
-            if session.get("status") in {"cancelled", "paused"}:
+            if session.get("status") in {"cancelled", "paused"} or _cancel_flag(owner_id, session_id).is_set():
                 session["pending_full_length"] = False
                 session["updated_at"] = _now()
                 self.store.save(session)
@@ -1934,6 +1936,11 @@ class CreativeDirector:
                 )
             if session.get("stage") == "rendering" and session.get("status") == "in_progress":
                 return self.present(session)
+            if _cancel_flag(owner_id, session_id).is_set() or session.get("status") in {"cancelled", "paused"}:
+                session["pending_full_length"] = False
+                session["updated_at"] = _now()
+                self.store.save(session)
+                return self.present(session)
             session["preview_epoch"] = int(session.get("preview_epoch") or 0) + 1
             session["stage"] = "rendering"
             session["status"] = "in_progress"
@@ -1941,7 +1948,6 @@ class CreativeDirector:
             session["stage_board"] = _stage_board("rendering")
             session["updated_at"] = _now()
             self.store.save(session)
-            _cancel_flag(owner_id, session_id).clear()
             working = deepcopy(session)
             kwargs = {"longform_seconds": movie_production_seconds(session)}
         try:

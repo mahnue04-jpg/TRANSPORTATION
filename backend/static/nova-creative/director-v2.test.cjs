@@ -77,6 +77,8 @@ test("director remounts after in-place auth and ignores stale responses", () => 
   assert.match(js, /pendingFullLength \|\| \(state && \(state\.status === "failed"/);
   assert.match(js, /state\.pending_full_length/);
   assert.match(js, /state\.category === "movie" && state\.pending_full_length/);
+  assert.match(js, /action_result\.full_length === true/);
+  assert.match(js, /inFlightCount = 0/);
   assert.match(js, /if \(isCurrent\(generation\)\) \{\n        inFlightCount = Math.max\(0, inFlightCount - 1\)/);
   assert.match(js, /director-v2-back"\)\) \$\("director-v2-back"\)\.addEventListener/);
   assert.match(js, /bumpGeneration\(\);\n      inFlightCount = 0;\n      withStatus\(function \(\) \{ return runAction\("back"/);
