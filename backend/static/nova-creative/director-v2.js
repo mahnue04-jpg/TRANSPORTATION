@@ -520,67 +520,44 @@
     applyState(presented);
     if ($("director-v2-input")) $("director-v2-input").value = "";
   }
-  function restoreProductionComposer() {
-    if (!pendingFullLength) return;
-    var movieInput = $("director-v2-input");
-    if (movieInput && !(movieInput.value || "").trim()) {
-      movieInput.value = pendingFullLength === "full_length" ? "full_length" : "production";
-    }
-    pendingFullLength = false;
+  function movieFullLengthPayload() {
+    if (!pendingFullLength || !lastState || lastState.category !== "movie") return {};
+    setStatus("Full-length movie export requested. Continue retries it. Cancel drops it.");
+    return { full_length: true };
   }
   async function runAction(action, payload) {
     var generation = requestGeneration;
     payload = payload || {};
-    var askedFullLength = action === "export_deliverable" && payload.full_length === true;
     if (action === "cancel" || action === "pause" || action === "back") {
       pendingFullLength = false;
     }
     await ensureSession(generation);
-    if (!isCurrent(generation) || !sessionId) {
-      if (askedFullLength) restoreProductionComposer();
-      return;
-    }
+    if (!isCurrent(generation) || !sessionId) return;
     lastSafeAction = action;
     var approvalId = null;
     if (action === "start_local_preview" || action === "export_deliverable") {
-      var approved;
-      try {
-        approved = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/approve", {
-          method: "POST",
-          body: {
-            action: action,
-            plan_version: (lastState && lastState.plan_version) || 1,
-            effect: action === "export_deliverable" ? "private_download" : "local_illustrated_preview",
-          },
-          generation: generation,
-        });
-      } catch (err) {
-        if (askedFullLength) restoreProductionComposer();
-        throw err;
-      }
-      if (approved && approved.__stale) {
-        if (askedFullLength) restoreProductionComposer();
-        return;
-      }
-      approvalId = approved && approved.approval && approved.approval.id;
-    }
-    var presented;
-    try {
-      presented = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/actions/" + encodeURIComponent(action), {
+      var approved = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/approve", {
         method: "POST",
-        body: { payload: payload || {}, approval_id: approvalId },
+        body: {
+          action: action,
+          plan_version: (lastState && lastState.plan_version) || 1,
+          effect: action === "export_deliverable" ? "private_download" : "local_illustrated_preview",
+        },
         generation: generation,
       });
-    } catch (err) {
-      if (askedFullLength) restoreProductionComposer();
-      throw err;
+      if (approved && approved.__stale) return;
+      approvalId = approved && approved.approval && approved.approval.id;
     }
-    if (presented && presented.__stale) {
-      if (askedFullLength) restoreProductionComposer();
-      return;
-    }
+    var presented = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/actions/" + encodeURIComponent(action), {
+      method: "POST",
+      body: { payload: payload || {}, approval_id: approvalId },
+      generation: generation,
+    });
+    if (presented && presented.__stale) return;
     applyState(presented);
-    if (action === "export_deliverable") pendingFullLength = false;
+    if (action === "export_deliverable" && presented && presented.action_result && presented.action_result.full_length === true) {
+      pendingFullLength = false;
+    }
     if (
       presented &&
       presented.stage === "rendering" &&
@@ -691,7 +668,7 @@
       if ((lastState && lastState.stage) === "approved_render") {
         return runAction("start_local_preview", {});
       }
-      return runAction("export_deliverable", {});
+      return runAction("export_deliverable", movieFullLengthPayload());
     }
     if (action === "resume" || action === "poll_status") {
       schedulePoll();
@@ -715,8 +692,11 @@
       var movieAsk = (movieInput && movieInput.value || "").trim().toLowerCase();
       if (movieAsk === "production" || movieAsk === "full_length") {
         pendingFullLength = movieAsk;
-        payload.full_length = true;
         if (movieInput) movieInput.value = "";
+      }
+      if (pendingFullLength) {
+        payload.full_length = true;
+        setStatus("Full-length movie export requested. Continue retries it. Cancel drops it.");
       }
     }
     if (action === "revise_scene") {
@@ -753,7 +733,11 @@
         teardown({ signedOut: true, keepStoredSession: true });
         return;
       }
-      setStatus(err.message || "Director request failed.");
+      var message = err.message || "Director request failed.";
+      if (pendingFullLength) {
+        message += " Full-length movie export is still requested. Continue retries it. Cancel drops it.";
+      }
+      setStatus(message);
       if ($("director-v2-retry") && (!err || err.status !== 401)) {
         $("director-v2-retry").hidden = false;
         setControlEnabled("director-v2-retry", true);
