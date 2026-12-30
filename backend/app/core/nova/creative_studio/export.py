@@ -65,8 +65,16 @@ def export_project_package(payload: dict[str, Any], *, fmt: str = "json") -> dic
         predicate=lambda a: bool((a.get("metadata") or {}).get("final_promo")),
     )
     presenter_video = _latest_asset(assets, "presenter_video")
-    image_asset = _latest_asset(assets, "image")
-    audio_asset = _latest_asset(assets, "audio")
+    image_asset = _latest_asset(
+        assets,
+        "image",
+        predicate=lambda a: (a.get("metadata") or {}).get("movie_studio_import") is not True,
+    )
+    audio_asset = _latest_asset(
+        assets,
+        "audio",
+        predicate=lambda a: (a.get("metadata") or {}).get("movie_studio_import") is not True,
+    )
 
     presenter_meta = (presenter_video or {}).get("metadata") or {}
     presenter_is_publish_ready = presenter_publish_ready(presenter_meta)

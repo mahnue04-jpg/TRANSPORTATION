@@ -23,7 +23,6 @@ from zipfile import BadZipFile
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, Depends, Request, Header
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse, Response
 from pydantic import BaseModel, Field
 
@@ -96,6 +95,7 @@ from app.core.nova.billing.router import router as nova_billing_router  # type: 
 from app.core.nova.marketplace.router import router as nova_marketplace_router  # type: ignore
 from app.core.nova.creative_studio.router import router as nova_creative_router  # type: ignore
 from app.core.nova.creative_studio.router import webhook_router as nova_creative_webhook_router  # type: ignore
+from app.core.nova.creative_studio.director_router import router as nova_creative_director_router  # type: ignore
 from app.core.nova.creative_studio.casting_router_draft import router as nova_casting_router  # type: ignore
 from app.core.nova.moneymaker.router import public_router as nova_moneymaker_public_router  # type: ignore
 from app.core.nova.moneymaker.router import router as nova_moneymaker_router  # type: ignore
@@ -505,6 +505,7 @@ app.include_router(nova_signup_router)
 app.include_router(nova_billing_router)
 app.include_router(nova_marketplace_router)
 app.include_router(nova_creative_router)
+app.include_router(nova_creative_director_router)
 app.include_router(nova_creative_webhook_router)
 app.include_router(nova_casting_router)
 app.include_router(nova_moneymaker_router)
@@ -3008,11 +3009,12 @@ def assistant_confirm(
 
 
 # Serve static files from backend/static/
+from app.core.nova.creative_studio.movie_private_media import MoviePrivacyStaticFiles
 _static_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "static"))
 if os.path.isdir(_static_dir):
-    app.mount("/static", StaticFiles(directory=_static_dir), name="static")
+    app.mount("/static", MoviePrivacyStaticFiles(directory=_static_dir), name="static")
     # Keep an assets alias for SPA bundle compatibility.
-    app.mount("/assets", StaticFiles(directory=_static_dir), name="assets")
+    app.mount("/assets", MoviePrivacyStaticFiles(directory=_static_dir), name="assets")
 
 # Creative Studio media uses the Render persistent disk when available so
 # generated images/audio/video survive deploys and restarts.
@@ -3032,7 +3034,7 @@ try:
     os.makedirs(_nova_media_dir, exist_ok=True)
     app.mount(
         "/media/nova-creative",
-        StaticFiles(directory=_nova_media_dir),
+        MoviePrivacyStaticFiles(directory=_nova_media_dir),
         name="nova-creative-media",
     )
 except OSError:
