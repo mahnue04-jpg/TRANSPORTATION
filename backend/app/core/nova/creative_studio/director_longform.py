@@ -180,11 +180,13 @@ def render_or_resume_longform(
     joined_path = work / "longform-joined.mp4"
     if resume and manifest.get("joined") and Path(str(manifest["joined"].get("path") or "")).is_file():
         joined_file = Path(manifest["joined"]["path"])
-        if manifest["joined"].get("sha256") == sha256_file(joined_file):
+        joined_duration = float(manifest["joined"].get("duration_seconds") or 0)
+        checksum_ok = manifest["joined"].get("sha256") == sha256_file(joined_file)
+        if checksum_ok and abs(joined_duration - float(total_seconds)) <= 2.0:
             return {"ok": True, "resumed": True, "manifest": manifest, "output": manifest["joined"]}
         joined_path = work / "longform-joined-resume.mp4"
     parts = [Path(row["path"]) for row in chapters_out]
-    joined = concat_videos(parts, joined_path, work=work / "join")
+    joined = concat_videos(parts, joined_path, work=work / "join", replace=True)
     duration = float(joined.get("duration_seconds") or 0.0)
     if abs(duration - float(total_seconds)) > 2.0:
         raise DirectorMediaError(

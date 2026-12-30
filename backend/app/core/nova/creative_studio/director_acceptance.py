@@ -146,6 +146,48 @@ def _test_seconds(default: float) -> float:
     return min(float(default), value)
 
 
+def movie_preview_seconds() -> float:
+    """HTTP/local movie preview cap. Never the 1800s acceptance encode."""
+    raw = str(os.getenv("NOVA_CREATIVE_DIRECTOR_MOVIE_PREVIEW_SECONDS") or "12").strip()
+    try:
+        value = float(raw)
+    except ValueError:
+        value = 12.0
+    return _test_seconds(min(max(value, 2.0), 30.0))
+
+
+def _session_fixture(category: str, session: dict[str, Any]) -> dict[str, Any]:
+    """Overlay the session plan onto the original fictional fixture palette."""
+    fx = dict(FIXTURES[category])
+    plan = session.get("plan") or {}
+    title = str(session.get("title") or plan.get("title") or "").strip()
+    if title:
+        fx["title"] = title[:200]
+    painted = []
+    fallback = (fx.get("characters") or [{"color": (160, 120, 80)}])[0].get("color", (160, 120, 80))
+    for row in plan.get("characters") or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        color = row.get("color")
+        if not (isinstance(color, (list, tuple)) and len(color) == 3):
+            color = fallback
+        painted.append({"name": name[:40], "color": tuple(int(c) for c in color)})
+    if painted:
+        fx["characters"] = painted
+        fx["character"] = painted[0]
+    if category != "movie" and plan.get("duration_seconds"):
+        fx["seconds"] = float(plan["duration_seconds"])
+    prompt = str(session.get("prompt") or plan.get("prompt") or "").strip()
+    if prompt and fx.get("captions"):
+        captions = list(fx["captions"])
+        captions[0] = prompt[:90]
+        fx["captions"] = captions
+    return fx
+
+
 def _category_work(root: Path, session: dict[str, Any]) -> Path:
     folder = root / session["owner_id"] / session["id"] / "acceptance"
     folder.mkdir(parents=True, exist_ok=True)
@@ -188,7 +230,7 @@ def _artifact(kind: str, path: Path, extra: dict[str, Any] | None = None) -> dic
 
 
 def _render_social(work: Path, session: dict[str, Any]) -> dict[str, Any]:
-    fx = FIXTURES["social_media_video"]
+    fx = _session_fixture("social_media_video", session)
     still = work / "social-base.png"
     captioned = work / "social-captioned.jpg"
     audio = work / "social.wav"
@@ -215,6 +257,7 @@ def _render_social(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         seconds=seconds,
         width=fx["width"],
         height=fx["height"],
+        replace=True,
     )
     artifacts = [_artifact("video", video, probe), _artifact("caption", srt)]
     return {
@@ -233,7 +276,7 @@ def _render_social(work: Path, session: dict[str, Any]) -> dict[str, Any]:
 
 
 def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
-    fx = FIXTURES["business_commercial"]
+    fx = _session_fixture("business_commercial", session)
     artifacts = []
     still = work / "commercial-base.png"
     draw_original_scene(
@@ -260,6 +303,7 @@ def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
             seconds=seconds,
             width=fx["width"],
             height=fx["height"],
+            replace=True,
         )
         artifacts.append(_artifact("video", video, probe))
     write_srt(work / "A02-captions.srt", [(0, 8, fx["captions"][0]), (8, 20, fx["captions"][1])])
@@ -274,7 +318,7 @@ def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
 
 
 def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
-    fx = FIXTURES["childrens_story"]
+    fx = _session_fixture("childrens_story", session)
     still = work / "story-base.png"
     captioned = work / "story-captioned.jpg"
     audio = work / "story.wav"
@@ -307,6 +351,7 @@ def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         seconds=seconds,
         width=fx["width"],
         height=fx["height"],
+        replace=True,
     )
     return {
         "ok": True,
@@ -318,7 +363,7 @@ def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
 
 
 def _render_music_video(work: Path, session: dict[str, Any]) -> dict[str, Any]:
-    fx = FIXTURES["music_video"]
+    fx = _session_fixture("music_video", session)
     still = work / "music-base.png"
     captioned = work / "music-captioned.jpg"
     audio = work / "music.wav"
@@ -343,6 +388,7 @@ def _render_music_video(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         seconds=seconds,
         width=fx["width"],
         height=fx["height"],
+        replace=True,
     )
     rights = work / "A04-rights.json"
     rights.write_text(
@@ -368,7 +414,7 @@ def _render_music_video(work: Path, session: dict[str, Any]) -> dict[str, Any]:
 
 
 def _render_soundtrack(work: Path, session: dict[str, Any]) -> dict[str, Any]:
-    fx = FIXTURES["original_soundtrack"]
+    fx = _session_fixture("original_soundtrack", session)
     audio = work / "A05-copper-rail-platform.wav"
     seconds = _test_seconds(fx["seconds"])
     info = write_score_wav(audio, seconds=seconds, mood=fx["mood"], genre=fx["genre"])
@@ -399,8 +445,8 @@ def _render_soundtrack(work: Path, session: dict[str, Any]) -> dict[str, Any]:
 
 
 def _render_movie(work: Path, session: dict[str, Any], *, longform_seconds: float | None) -> dict[str, Any]:
-    fx = FIXTURES["movie"]
-    seconds = float(longform_seconds if longform_seconds is not None else fx["seconds"])
+    fx = _session_fixture("movie", session)
+    seconds = float(longform_seconds if longform_seconds is not None else movie_preview_seconds())
     result = render_or_resume_longform(
         work / "movie",
         title=fx["title"],
@@ -433,7 +479,7 @@ def _render_movie(work: Path, session: dict[str, Any], *, longform_seconds: floa
 
 
 def _render_images(work: Path, session: dict[str, Any]) -> dict[str, Any]:
-    fx = FIXTURES["image_production"]
+    fx = _session_fixture("image_production", session)
     character = work / "A08-character.png"
     background = work / "A08-background.png"
     marketing = work / "A08-marketing.jpg"
@@ -488,7 +534,7 @@ def _render_images(work: Path, session: dict[str, Any]) -> dict[str, Any]:
 
 
 def _render_package(work: Path, session: dict[str, Any]) -> dict[str, Any]:
-    fx = FIXTURES["business_production_package"]
+    fx = _session_fixture("business_production_package", session)
     nested = {**session, "id": session["id"] + "-pkg", "category": "business_commercial", "title": fx["brand"] + " commercial"}
     commercial = _render_commercial(work / "commercial", nested)
     social_session = {**session, "id": session["id"] + "-pkg-social", "category": "social_media_video", "title": fx["brand"] + " social"}
@@ -517,7 +563,7 @@ def _render_package(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     )
     files["package-manifest.json"] = manifest
     archive = work / "A07-willow-pine-package.zip"
-    zipped = write_zip(archive, files)
+    zipped = write_zip(archive, files, replace=True)
     return {
         "ok": True,
         "message": "Private business production package ZIP written. Individual members stay openable.",

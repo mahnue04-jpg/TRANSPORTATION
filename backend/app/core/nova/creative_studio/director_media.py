@@ -242,9 +242,13 @@ def encode_still_video(
     width: int,
     height: int,
     fps: int = 12,
+    replace: bool = False,
 ) -> dict[str, Any]:
     if output.exists():
-        raise DirectorMediaError("EXPORT_EXISTS", "Director exports are immutable; use a new output path.")
+        if replace:
+            output.unlink()
+        else:
+            raise DirectorMediaError("EXPORT_EXISTS", "Director exports are immutable; use a new output path.")
     output.parent.mkdir(parents=True, exist_ok=True)
     duration = float(seconds)
     if not math.isfinite(duration) or duration <= 0:
@@ -306,9 +310,12 @@ def encode_still_video(
     return probe
 
 
-def concat_videos(parts: list[Path], output: Path, *, work: Path) -> dict[str, Any]:
+def concat_videos(parts: list[Path], output: Path, *, work: Path, replace: bool = False) -> dict[str, Any]:
     if output.exists():
-        raise DirectorMediaError("EXPORT_EXISTS", "Director exports are immutable; use a new output path.")
+        if replace:
+            output.unlink()
+        else:
+            raise DirectorMediaError("EXPORT_EXISTS", "Director exports are immutable; use a new output path.")
     if not parts:
         raise DirectorMediaError("SEGMENTS_REQUIRED", "Long-form join needs at least one verified segment.")
     for part in parts:
@@ -403,11 +410,14 @@ def _ts(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{secs:06.3f}".replace(".", ",")
 
 
-def write_zip(output: Path, files: dict[str, Path]) -> dict[str, Any]:
+def write_zip(output: Path, files: dict[str, Path], *, replace: bool = False) -> dict[str, Any]:
     import zipfile
 
     if output.exists():
-        raise DirectorMediaError("EXPORT_EXISTS", "Director exports are immutable; use a new output path.")
+        if replace:
+            output.unlink()
+        else:
+            raise DirectorMediaError("EXPORT_EXISTS", "Director exports are immutable; use a new output path.")
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, source in files.items():

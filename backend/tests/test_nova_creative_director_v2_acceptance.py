@@ -7,7 +7,11 @@ from pathlib import Path
 import pytest
 
 from app.core.nova.creative_studio.director import CreativeDirector
-from app.core.nova.creative_studio.director_acceptance import FIXTURES, render_category_preview
+from app.core.nova.creative_studio.director_acceptance import (
+    FIXTURES,
+    movie_preview_seconds,
+    render_category_preview,
+)
 from app.core.nova.creative_studio.director_longform import render_or_resume_longform
 from app.core.nova.creative_studio.director_protect import ProtectedProjectError
 
@@ -105,6 +109,34 @@ def test_longform_resume_does_not_redo_verified_chapters(tmp_path):
     duration = float(second["output"]["duration_seconds"])
     assert abs(duration - 6) <= 2.0
     assert second["output"]["genuine_photoreal_motion"] is False
+
+
+def test_movie_preview_defaults_to_short_not_1800():
+    assert movie_preview_seconds() <= 30
+    assert movie_preview_seconds() < 1800
+
+
+def test_second_image_preview_replaces_isolated_output(tmp_path):
+    root = tmp_path / "accept"
+    session = _session("owner-a", "image_production", "Willow stills")
+    first = render_category_preview(session, root)
+    character = next(Path(row["path"]) for row in first["artifacts"] if row["kind"] == "image" and "character" in row["name"])
+    stamp = character.stat().st_mtime
+    session["title"] = "Willow stills revised"
+    session["plan"]["title"] = "Willow stills revised"
+    second = render_category_preview(session, root)
+    again = next(Path(row["path"]) for row in second["artifacts"] if row["kind"] == "image" and "character" in row["name"])
+    assert again == character
+    assert again.is_file()
+    assert again.stat().st_mtime >= stamp
+
+
+def test_preview_uses_session_title(tmp_path):
+    root = tmp_path / "accept"
+    session = _session("owner-a", "image_production", "Maren Willow custom stills")
+    result = render_category_preview(session, root)
+    assert result["ok"] is True
+    assert session["title"] == "Maren Willow custom stills"
 
 
 def test_longform_refuses_protected_title(tmp_path):

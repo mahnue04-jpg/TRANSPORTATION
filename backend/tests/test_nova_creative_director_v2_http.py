@@ -82,6 +82,34 @@ def test_enabled_session_is_owner_scoped(isolated_root, monkeypatch):
     assert blocked.status_code == 409
 
 
+def test_artifact_download_is_owner_scoped(isolated_root, monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
+    owner = _client("owner-a", "org-a")
+    other = _client("owner-b", "org-b")
+    created = owner.post(
+        "/api/nova/creative/director/v2/sessions",
+        json={"prompt": "Willow stills", "category": "image_production"},
+    )
+    assert created.status_code == 200, created.text
+    session_id = created.json()["id"]
+    from app.core.nova.creative_studio.director import CreativeDirector
+
+    director = CreativeDirector()
+    raw = director.store.get("owner-a", session_id)
+    assert raw is not None
+    folder = isolated_root / "owner-a" / session_id / "acceptance"
+    folder.mkdir(parents=True, exist_ok=True)
+    still = folder / "A08-character.png"
+    still.write_bytes(b"\x89PNG\r\n\x1a\nnot-a-real-png")
+    raw.setdefault("artifacts", []).append({"kind": "image", "path": str(still), "name": still.name})
+    director.store.save(raw)
+    ok = owner.get(f"/api/nova/creative/director/v2/sessions/{session_id}/artifacts/{still.name}")
+    assert ok.status_code == 200, ok.text
+    assert ok.content.startswith(b"\x89PNG")
+    denied = other.get(f"/api/nova/creative/director/v2/sessions/{session_id}/artifacts/{still.name}")
+    assert denied.status_code == 404
+
+
 def test_protected_prompt_is_forbidden(isolated_root, monkeypatch):
     monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
     client = _client()

@@ -252,6 +252,18 @@ PAID_OR_EXTERNAL_ACTIONS = frozenset(
 )
 
 _STORE_LOCK = threading.Lock()
+_SESSION_LOCKS_GUARD = threading.Lock()
+_SESSION_LOCKS: dict[tuple[str, str], threading.Lock] = {}
+
+
+def _session_lock(owner_id: str, session_id: str) -> threading.Lock:
+    key = (str(owner_id), str(session_id))
+    with _SESSION_LOCKS_GUARD:
+        lock = _SESSION_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _SESSION_LOCKS[key] = lock
+        return lock
 
 
 class DirectorError(Exception):
@@ -628,30 +640,16 @@ class CreativeDirector:
         return self.present(self._session_or_404(owner_id, session_id))
 
     def set_mode(self, owner_id: str, session_id: str, mode: str) -> dict[str, Any]:
-        session = self._session_or_404(owner_id, session_id)
-        chosen = str(mode or "").strip().lower()
-        if chosen not in DIRECTOR_MODES:
-            raise DirectorError("INVALID_MODE", "Mode must be guided, automatic, or professional")
-        previous = session["mode"]
-        session["mode"] = chosen
-        session["updated_at"] = _now()
-        session["change_history"].append({"at": _now(), "field": "mode", "from": previous, "to": chosen})
-        session["chat"].append(
-            {
-                "role": "assistant",
-                "text": (
-                    f"Switched to {chosen.title()} mode. Your project stays the same. "
-                    "Guidance changed; authorization did not. Paid generation and publishing stay off."
-                ),
-                "at": _now(),
-            }
-        )
-        self.store.save(session)
-        self._audit(session, action="set_mode", result="ok")
-        return self.present(session)
+        self.require_enabled()
+        with _session_lock(owner_id, session_id):
+            session = self._session_or_404(owner_id, session_id)
+            self._apply_mode(session, mode)
+            self.store.save(session)
+            self._audit(session, action="set_mode", result="ok")
+            return self.present(session)
 
     def message(self, owner_id: str, session_id: str, text: str) -> dict[str, Any]:
-        session = self._session_or_404(owner_id, session_id)
+        self.require_enabled()
         user_text = " ".join(str(text or "").split())[:2000]
         if not user_text:
             raise DirectorError("INVALID_INPUT", "Type a short description of the project.")
@@ -662,26 +660,28 @@ class CreativeDirector:
         safety = screen_creative_text(user_text)
         if safety["decision"] == BLOCK:
             raise DirectorError("SAFETY_BLOCK", safety["message"], http_status=422)
-        session["prompt"] = user_text
-        if not session.get("category"):
-            guessed = self._guess_category(user_text)
-            if guessed:
-                session["category"] = guessed
-                session["plan"] = _empty_plan(guessed, user_text)
-                session["plan_version"] = 1
-                session["stage"] = "plan"
-                session["next_action"] = "update_plan"
-                session["missing"] = ["confirm plan"]
-        elif session["stage"] == "idea":
-            session["stage"] = "intake"
-        session["chat"].append({"role": "user", "text": user_text, "at": _now()})
-        session["chat"].append(self._assistant_turn(session, user_text=user_text))
-        self._maybe_autorun(session)
-        session["stage_board"] = _stage_board(session["stage"])
-        session["updated_at"] = _now()
-        self.store.save(session)
-        self._audit(session, action="message", result="ok")
-        return self.present(session)
+        with _session_lock(owner_id, session_id):
+            session = self._session_or_404(owner_id, session_id)
+            session["prompt"] = user_text
+            if not session.get("category"):
+                guessed = self._guess_category(user_text)
+                if guessed:
+                    session["category"] = guessed
+                    session["plan"] = _empty_plan(guessed, user_text)
+                    session["plan_version"] = 1
+                    session["stage"] = "plan"
+                    session["next_action"] = "update_plan"
+                    session["missing"] = ["confirm plan"]
+            elif session["stage"] == "idea":
+                session["stage"] = "intake"
+            session["chat"].append({"role": "user", "text": user_text, "at": _now()})
+            session["chat"].append(self._assistant_turn(session, user_text=user_text))
+            self._maybe_autorun(session)
+            session["stage_board"] = _stage_board(session["stage"])
+            session["updated_at"] = _now()
+            self.store.save(session)
+            self._audit(session, action="message", result="ok")
+            return self.present(session)
 
     def apply_action(
         self,
@@ -693,71 +693,103 @@ class CreativeDirector:
         approval_id: str | None = None,
         request_id: str | None = None,
     ) -> dict[str, Any]:
-        session = self._session_or_404(owner_id, session_id)
-        name = str(action or "").strip()
-        if name in PAID_OR_EXTERNAL_ACTIONS:
-            raise DirectorError(
-                "AUTHORIZATION_BLOCKED",
-                "Paid generation, publishing, checkout, outreach, and credential changes stay off.",
-                http_status=409,
+        self.require_enabled()
+        with _session_lock(owner_id, session_id):
+            session = self._session_or_404(owner_id, session_id)
+            name = str(action or "").strip()
+            if name in PAID_OR_EXTERNAL_ACTIONS:
+                raise DirectorError(
+                    "AUTHORIZATION_BLOCKED",
+                    "Paid generation, publishing, checkout, outreach, and credential changes stay off.",
+                    http_status=409,
+                )
+            spec = ACTION_REGISTRY.get(name)
+            if spec is None:
+                raise DirectorError("UNKNOWN_ACTION", "That Director action is not in the allowlist.")
+            req = str(request_id or (payload or {}).get("request_id") or "").strip() or new_id("req")
+            if any(job.get("request_id") == req for job in session.get("jobs") or []):
+                return self.present(session)
+            if spec["requires_approval"] and name in RENDER_EXPORT_ACTIONS:
+                self._require_fresh_approval(session, approval_id, action=name)
+            try:
+                result = self._dispatch(session, name, payload or {}, request_id=req)
+            except ProtectedProjectError as exc:
+                raise DirectorError(exc.code, exc.message, http_status=403) from exc
+            except DirectorError:
+                raise
+            except Exception as exc:
+                session["status"] = "failed"
+                session["stage_board"] = _stage_board(session["stage"], failed=session["stage"])
+                self.store.save(session)
+                self._audit(session, action=name, result="error", error_code=type(exc).__name__, request_id=req)
+                raise DirectorError("ACTION_FAILED", f"{name} failed: {type(exc).__name__}. Retry the safe step or skip optional items.") from exc
+            session["updated_at"] = _now()
+            session["stage_board"] = _stage_board(session["stage"])
+            session.setdefault("jobs", []).append(
+                {
+                    "id": new_id("cjob"),
+                    "kind": name,
+                    "status": "GENERATED" if result.get("ok") is not False else "ERROR",
+                    "request_id": req,
+                    "message": result.get("message") or "",
+                    "updated_at": _now(),
+                }
             )
-        spec = ACTION_REGISTRY.get(name)
-        if spec is None:
-            raise DirectorError("UNKNOWN_ACTION", "That Director action is not in the allowlist.")
-        req = str(request_id or (payload or {}).get("request_id") or "").strip() or new_id("req")
-        if any(job.get("request_id") == req for job in session.get("jobs") or []):
-            return self.present(session)
-        if spec["requires_approval"] and name in RENDER_EXPORT_ACTIONS:
-            self._require_fresh_approval(session, approval_id, action=name)
-        try:
-            result = self._dispatch(session, name, payload or {}, request_id=req)
-        except ProtectedProjectError as exc:
-            raise DirectorError(exc.code, exc.message, http_status=403) from exc
-        except DirectorError:
-            raise
-        except Exception as exc:
-            session["status"] = "failed"
-            session["stage_board"] = _stage_board(session["stage"], failed=session["stage"])
             self.store.save(session)
-            self._audit(session, action=name, result="error", error_code=type(exc).__name__, request_id=req)
-            raise DirectorError("ACTION_FAILED", f"{name} failed: {type(exc).__name__}. Retry the safe step or skip optional items.") from exc
-        session["updated_at"] = _now()
-        session["stage_board"] = _stage_board(session["stage"])
-        session.setdefault("jobs", []).append(
-            {
-                "id": new_id("cjob"),
-                "kind": name,
-                "status": "GENERATED" if result.get("ok") is not False else "ERROR",
-                "request_id": req,
-                "message": result.get("message") or "",
-                "updated_at": _now(),
-            }
-        )
-        self.store.save(session)
-        self._audit(session, action=name, result="ok", request_id=req, approval_id=approval_id)
-        presented = self.present(session)
-        presented["action_result"] = result
-        return presented
+            self._audit(session, action=name, result="ok", request_id=req, approval_id=approval_id)
+            presented = self.present(session)
+            presented["action_result"] = result
+            return presented
 
     def approve(self, owner_id: str, session_id: str, *, action: str, plan_version: int, effect: str) -> dict[str, Any]:
+        self.require_enabled()
+        with _session_lock(owner_id, session_id):
+            session = self._session_or_404(owner_id, session_id)
+            if int(session.get("plan_version") or 0) != int(plan_version):
+                raise DirectorError("STALE_APPROVAL", "The plan changed. Review the new plan before approving.")
+            approval = {
+                "id": new_id("capprv"),
+                "action": action,
+                "plan_version": int(plan_version),
+                "effect": effect,
+                "at": _now(),
+                "valid": True,
+            }
+            session.setdefault("approvals", []).append(approval)
+            session["updated_at"] = _now()
+            self.store.save(session)
+            self._audit(session, action="approve", result="ok", approval_id=approval["id"])
+            presented = self.present(session)
+            presented["approval"] = approval
+            return presented
+
+    def artifact_file(self, owner_id: str, session_id: str, artifact_name: str) -> Path:
+        """Owner-only file from isolated Director storage. Never Magical Forest media roots."""
+        self.require_enabled()
+        name = Path(str(artifact_name or "")).name
+        if not name or name in {".", ".."}:
+            raise DirectorError("NOT_FOUND", "Director artifact not found", http_status=404)
         session = self._session_or_404(owner_id, session_id)
-        if int(session.get("plan_version") or 0) != int(plan_version):
-            raise DirectorError("STALE_APPROVAL", "The plan changed. Review the new plan before approving.")
-        approval = {
-            "id": new_id("capprv"),
-            "action": action,
-            "plan_version": int(plan_version),
-            "effect": effect,
-            "at": _now(),
-            "valid": True,
-        }
-        session.setdefault("approvals", []).append(approval)
-        session["updated_at"] = _now()
-        self.store.save(session)
-        self._audit(session, action="approve", result="ok", approval_id=approval["id"])
-        presented = self.present(session)
-        presented["approval"] = approval
-        return presented
+        root = isolated_root().resolve()
+        owner_root = _session_path(owner_id, session_id).parent.resolve()
+        for row in session.get("artifacts") or []:
+            candidate = Path(str(row.get("path") or ""))
+            if candidate.name != name:
+                continue
+            try:
+                resolved = candidate.resolve()
+            except OSError as exc:
+                raise DirectorError("NOT_FOUND", "Director artifact not found", http_status=404) from exc
+            if not resolved.is_file():
+                continue
+            if not resolved.is_relative_to(root) or not resolved.is_relative_to(owner_root):
+                raise DirectorError(
+                    "SHARED_STORAGE_REFUSED",
+                    "Director downloads stay inside isolated synthetic storage.",
+                    http_status=403,
+                )
+            return resolved
+        raise DirectorError("NOT_FOUND", "Director artifact not found", http_status=404)
 
     def present(self, session: dict[str, Any], *, compact: bool = False) -> dict[str, Any]:
         guidance = _guidance(session)
@@ -787,7 +819,7 @@ class CreativeDirector:
                 "prompt": session.get("prompt"),
                 "plan": session.get("plan"),
                 "chat": session.get("chat") or [],
-                "artifacts": session.get("artifacts") or [],
+                "artifacts": [self._public_artifact(session, row) for row in session.get("artifacts") or []],
                 "jobs": session.get("jobs") or [],
                 "approvals": [
                     {key: item.get(key) for key in ("id", "action", "plan_version", "effect", "at", "valid")}
@@ -799,10 +831,38 @@ class CreativeDirector:
         )
         return row
 
+    def _public_artifact(self, session: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
+        public = dict(row)
+        name = Path(str(row.get("path") or row.get("name") or "")).name
+        if name:
+            public["name"] = name
+            public["download"] = f"/api/nova/creative/director/v2/sessions/{session['id']}/artifacts/{name}"
+        return public
+
+    def _apply_mode(self, session: dict[str, Any], mode: str) -> dict[str, Any]:
+        chosen = str(mode or "").strip().lower()
+        if chosen not in DIRECTOR_MODES:
+            raise DirectorError("INVALID_MODE", "Mode must be guided, automatic, or professional")
+        previous = session["mode"]
+        session["mode"] = chosen
+        session["updated_at"] = _now()
+        session.setdefault("change_history", []).append({"at": _now(), "field": "mode", "from": previous, "to": chosen})
+        session.setdefault("chat", []).append(
+            {
+                "role": "assistant",
+                "text": (
+                    f"Switched to {chosen.title()} mode. Your project stays the same. "
+                    "Guidance changed; authorization did not. Paid generation and publishing stay off."
+                ),
+                "at": _now(),
+            }
+        )
+        return session
+
     def _dispatch(self, session: dict[str, Any], action: str, payload: dict[str, Any], *, request_id: str) -> dict[str, Any]:
         if action == "set_mode":
-            presented = self.set_mode(session["owner_id"], session["id"], str(payload.get("mode") or ""))
-            return {"ok": True, "message": f"Mode is {presented['mode']}.", "session": presented}
+            self._apply_mode(session, str(payload.get("mode") or ""))
+            return {"ok": True, "message": f"Mode is {session['mode']}.", "mode": session["mode"]}
         if action == "update_plan":
             return self._update_plan(session, payload)
         if action == "create_project":
@@ -869,7 +929,7 @@ class CreativeDirector:
         for approval in session.get("approvals") or []:
             approval["valid"] = False
         session["stage"] = "plan"
-        session["next_action"] = "create_project"
+        session["next_action"] = "generate_script" if session.get("studio_project_id") else "create_project"
         session["missing"] = []
         session["status"] = "in_progress"
         return {"ok": True, "message": "Plan updated. Review it, then start the private project.", "plan": plan, "plan_version": session["plan_version"]}
@@ -882,6 +942,14 @@ class CreativeDirector:
         spec = DIRECTOR_CATEGORIES[session["category"]]
         session["title"] = title
         session["plan"]["title"] = title
+        if session.get("studio_project_id"):
+            session["stage"] = "script_storyboard"
+            session["next_action"] = "generate_script"
+            return {
+                "ok": True,
+                "message": "Using the existing private Studio project. The plan was not duplicated.",
+                "studio_project_id": session["studio_project_id"],
+            }
         if self.studio is not None:
             created = self.studio.create_project(
                 session["owner_id"],
@@ -1027,13 +1095,16 @@ class CreativeDirector:
         return {"ok": True, "message": "Scene updated. Unrelated scenes were kept. Re-approve before render.", "diff": diff}
 
     def _start_local_preview(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
-        from app.core.nova.creative_studio.director_acceptance import render_category_preview
+        from app.core.nova.creative_studio.director_acceptance import movie_preview_seconds, render_category_preview
 
         if RELEASE_STOP_ACTIVE and payload.get("lift_release_stop") is True:
             raise DirectorError("RELEASE_STOP", "Release STOP stays active. Local illustrated preview only.", http_status=409)
         session["stage"] = "rendering"
         session["status"] = "in_progress"
-        result = render_category_preview(session, isolated_root())
+        kwargs: dict[str, Any] = {}
+        if session.get("category") == "movie":
+            kwargs["longform_seconds"] = movie_preview_seconds()
+        result = render_category_preview(session, isolated_root(), **kwargs)
         session.setdefault("artifacts", []).extend(result.get("artifacts") or [])
         session["stage"] = "review_revise"
         session["next_action"] = "export_deliverable"
@@ -1096,12 +1167,21 @@ class CreativeDirector:
             return
         if not session.get("plan"):
             return
+        rights = (session.get("plan") or {}).get("rights") or {}
+        if rights.get("original_or_cleared") is True:
+            return
+        ran = False
         if not session.get("studio_project_id"):
             self._create_studio_project(session, {"title": session.get("title") or session["plan"].get("title") or session.get("prompt")})
+            ran = True
         if not any(row.get("kind") == "script" for row in session.get("artifacts") or []):
             self._generate_script(session)
+            ran = True
         if not any(row.get("kind") == "storyboard" for row in session.get("artifacts") or []):
             self._generate_storyboard(session)
+            ran = True
+        if not ran:
+            return
         session["next_action"] = "acknowledge_rights"
         session["chat"].append(
             {

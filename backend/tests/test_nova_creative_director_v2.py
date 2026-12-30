@@ -191,3 +191,75 @@ def test_enterprise_report_has_no_private_media():
     dumped = json.dumps(report)
     assert "Magical Forest" not in dumped
     assert "Mahyen" not in dumped
+
+
+def test_disabled_flag_blocks_mutations_on_existing_session(monkeypatch):
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="image_production", prompt="Willow stills")
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "false")
+    disabled = CreativeDirector()
+    with pytest.raises(DirectorError) as mode_exc:
+        disabled.set_mode("owner-a", session["id"], "professional")
+    assert mode_exc.value.code == "FEATURE_DISABLED"
+    with pytest.raises(DirectorError) as msg_exc:
+        disabled.message("owner-a", session["id"], "keep going")
+    assert msg_exc.value.code == "FEATURE_DISABLED"
+    with pytest.raises(DirectorError) as act_exc:
+        disabled.apply_action("owner-a", session["id"], "pause", {})
+    assert act_exc.value.code == "FEATURE_DISABLED"
+    with pytest.raises(DirectorError) as appr_exc:
+        disabled.approve("owner-a", session["id"], action="start_local_preview", plan_version=1, effect="preview")
+    assert appr_exc.value.code == "FEATURE_DISABLED"
+
+
+def test_set_mode_action_persists_on_disk():
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="social_media_video", mode="guided")
+    director.apply_action("owner-a", session["id"], "set_mode", {"mode": "professional"})
+    raw = director.store.get("owner-a", session["id"])
+    assert raw is not None
+    assert raw["mode"] == "professional"
+
+
+def test_update_plan_reuses_existing_studio_project():
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session = director.create_session("owner-a", category="social_media_video")
+    created = director.apply_action("owner-a", session["id"], "create_project", {"title": "Harbor Lamp Co evening"})
+    project_id = created["studio_project_id"]
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "update_plan",
+        {"category": "social_media_video", "title": "Harbor Lamp Co evening revised"},
+    )
+    again = director.apply_action("owner-a", session["id"], "create_project", {"title": "Harbor Lamp Co evening revised"})
+    assert again["studio_project_id"] == project_id
+    assert len(studio.list_projects("owner-a")) == 1
+    raw = director.store.get("owner-a", session["id"])
+    assert raw["next_action"] == "generate_script"
+
+
+def test_automatic_message_does_not_rewind_after_rights():
+    director = CreativeDirector()
+    session = director.create_session(
+        "owner-a",
+        prompt="A fictional kettle commercial for Northwind Kettle",
+        category="business_commercial",
+        mode="automatic",
+    )
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "acknowledge_rights",
+        {"original_or_cleared": True, "consent_acknowledged": True},
+    )
+    after = director.message("owner-a", session["id"], "Keep the kettle warm and original.")
+    assert after["next_action"] != "acknowledge_rights"
+    assert after["plan"]["rights"]["original_or_cleared"] is True
+
+
+def test_protected_aliases_use_word_boundaries():
+    assert text_mentions_protected("a ceramic bowl and a howl of wind") == []
+    assert "protected_asset_alias" in text_mentions_protected("the owl perched above the rabbit")
+    assert "protected_character" in text_mentions_protected("Mahyen walks")

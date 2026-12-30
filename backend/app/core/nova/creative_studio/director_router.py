@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -194,6 +195,33 @@ def director_action(
             raise HTTPException(status_code=403, detail={"code": exc.code, "message": exc.message}) from exc
         _raise(exc)
         raise
+
+
+@router.get("/sessions/{session_id}/artifacts/{artifact_name}")
+def download_director_artifact(
+    session_id: str,
+    artifact_name: str,
+    user: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    _require_owner(user)
+    try:
+        path = _director(db).artifact_file(user.user_id, session_id, artifact_name)
+    except DirectorError as exc:
+        _raise(exc)
+        raise
+    media = {
+        ".mp4": "video/mp4",
+        ".wav": "audio/wav",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".zip": "application/zip",
+        ".srt": "application/x-subrip",
+        ".json": "application/json",
+        ".txt": "text/plain",
+    }.get(path.suffix.lower(), "application/octet-stream")
+    return FileResponse(path, media_type=media, filename=path.name)
 
 
 @router.post("/sessions/{session_id}/approve")

@@ -88,8 +88,13 @@ def text_mentions_protected(*parts: Any) -> list[str]:
     names = _tokens(blob)
     if PROTECTED_CHARACTER_NAMES & names:
         hits.append("protected_character")
+    tokens = names
     for alias in PROTECTED_ASSET_ALIASES:
-        if alias in blob:
+        if " " in alias:
+            if alias in blob:
+                hits.append("protected_asset_alias")
+                break
+        elif alias in tokens:
             hits.append("protected_asset_alias")
             break
     return hits
