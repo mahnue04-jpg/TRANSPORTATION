@@ -111,8 +111,10 @@ def test_director_panel_is_present_but_hidden_by_default():
     assert 'category === "movie"' in JS
     assert "pendingFullLength" in JS
     assert "payload.full_length = true" in JS
+    assert "restoreProductionComposer" in JS
     assert 'action === "cancel" || action === "pause" || action === "back"' in JS
     assert 'if (action === "export_deliverable") pendingFullLength = false' in JS
+    assert "if (pendingFullLength) payload.full_length = true" not in JS
     assert "Object.assign({}, payload, { full_length: true })" not in JS
     assert 'movieInput.value = ""' in JS
     assert '$("director-v2-input").value = ""' in JS

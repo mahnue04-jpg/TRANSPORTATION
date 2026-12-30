@@ -70,8 +70,10 @@ test("director remounts after in-place auth and ignores stale responses", () => 
   assert.match(js, /category === "movie"/);
   assert.match(js, /pendingFullLength/);
   assert.match(js, /payload\.full_length = true/);
+  assert.match(js, /restoreProductionComposer/);
   assert.match(js, /action === "cancel" \|\| action === "pause" \|\| action === "back"/);
   assert.match(js, /if \(action === "export_deliverable"\) pendingFullLength = false/);
+  assert.doesNotMatch(js, /if \(pendingFullLength\) payload\.full_length = true/);
   assert.doesNotMatch(js, /Object\.assign\(\{\}, payload, \{ full_length: true \}\)/);
   assert.match(js, /movieInput\.value = ""/);
   assert.match(js, /\$\("director-v2-input"\)\.value = ""/);

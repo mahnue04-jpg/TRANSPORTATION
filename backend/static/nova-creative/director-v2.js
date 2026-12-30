@@ -520,27 +520,48 @@
     applyState(presented);
     if ($("director-v2-input")) $("director-v2-input").value = "";
   }
+  function restoreProductionComposer() {
+    if (!pendingFullLength) return;
+    var movieInput = $("director-v2-input");
+    if (movieInput && !(movieInput.value || "").trim()) {
+      movieInput.value = pendingFullLength === "full_length" ? "full_length" : "production";
+    }
+    pendingFullLength = false;
+  }
   async function runAction(action, payload) {
     var generation = requestGeneration;
     payload = payload || {};
+    var askedFullLength = action === "export_deliverable" && payload.full_length === true;
     if (action === "cancel" || action === "pause" || action === "back") {
       pendingFullLength = false;
     }
     await ensureSession(generation);
-    if (!isCurrent(generation) || !sessionId) return;
+    if (!isCurrent(generation) || !sessionId) {
+      if (askedFullLength) restoreProductionComposer();
+      return;
+    }
     lastSafeAction = action;
     var approvalId = null;
     if (action === "start_local_preview" || action === "export_deliverable") {
-      var approved = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/approve", {
-        method: "POST",
-        body: {
-          action: action,
-          plan_version: (lastState && lastState.plan_version) || 1,
-          effect: action === "export_deliverable" ? "private_download" : "local_illustrated_preview",
-        },
-        generation: generation,
-      });
-      if (approved && approved.__stale) return;
+      var approved;
+      try {
+        approved = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId) + "/approve", {
+          method: "POST",
+          body: {
+            action: action,
+            plan_version: (lastState && lastState.plan_version) || 1,
+            effect: action === "export_deliverable" ? "private_download" : "local_illustrated_preview",
+          },
+          generation: generation,
+        });
+      } catch (err) {
+        if (askedFullLength) restoreProductionComposer();
+        throw err;
+      }
+      if (approved && approved.__stale) {
+        if (askedFullLength) restoreProductionComposer();
+        return;
+      }
       approvalId = approved && approved.approval && approved.approval.id;
     }
     var presented;
@@ -551,11 +572,11 @@
         generation: generation,
       });
     } catch (err) {
-      if (action === "export_deliverable") pendingFullLength = false;
+      if (askedFullLength) restoreProductionComposer();
       throw err;
     }
     if (presented && presented.__stale) {
-      if (action === "export_deliverable") pendingFullLength = false;
+      if (askedFullLength) restoreProductionComposer();
       return;
     }
     applyState(presented);
@@ -693,10 +714,10 @@
       var movieInput = $("director-v2-input");
       var movieAsk = (movieInput && movieInput.value || "").trim().toLowerCase();
       if (movieAsk === "production" || movieAsk === "full_length") {
-        pendingFullLength = true;
+        pendingFullLength = movieAsk;
+        payload.full_length = true;
         if (movieInput) movieInput.value = "";
       }
-      if (pendingFullLength) payload.full_length = true;
     }
     if (action === "revise_scene") {
       var draft = ($("director-v2-input") && $("director-v2-input").value || "").trim();
