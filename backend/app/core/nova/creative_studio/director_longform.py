@@ -159,7 +159,8 @@ def render_or_resume_longform(
         chapter_dir.mkdir(parents=True, exist_ok=True)
         palette = CHAPTER_PALETTES[(spec["index"] - 1) % len(CHAPTER_PALETTES)]
         seconds = float(spec["duration_seconds"])
-        caption_end = min(8.0, seconds)
+        caption_end = min(8.0, seconds * 0.4)
+        caption_end = max(0.4, min(caption_end, seconds - 0.4)) if seconds > 0.8 else seconds
         write_srt(
             chapter_dir / f"{spec['id']}.srt",
             [(0.0, caption_end, spec["title"]), (caption_end, seconds, spec["heading"])],

@@ -347,6 +347,17 @@ def test_timed_speech_cues_prefer_dialogue_on_caption_clock():
         2.0,
     )
     assert social[0][2] == "Harbor Lamp Co lights the evening walk."
+    short = timed_speech_cues(
+        [(0.0, 8.0, "The Lantern Cartographers — Chapter 1"), (8.0, 8.0, "Harbor marks")],
+        dialogue,
+        8.0,
+    )
+    assert len(short) == 2
+    assert short[0][2] == dialogue[0]
+    assert short[1][2] == dialogue[1]
+    assert short[1][0] < 7.6
+    assert short[1][1] <= 8.0
+    assert short[1][0] >= 0.4
 
 
 @pytest.mark.skipif(not HAS_FFMPEG or not HAS_ESPEAK, reason="ffmpeg+espeak required")

@@ -124,14 +124,30 @@ def timed_speech_cues(
     dialogue: list[str],
     seconds: float,
 ) -> list[tuple[float, float, str]]:
-    """Prefer spoken dialogue on the caption/scene clock when both are present."""
+    """Prefer spoken dialogue on the caption/scene clock when both are present.
+
+    Degenerate windows (start at or past program end, or shorter than 0.4s)
+    are dropped so a short 8s movie preview still speaks every line.
+    """
     spoken = [str(line).strip() for line in (dialogue or []) if str(line).strip()]
-    caption_rows = [
-        (max(0.0, float(start)), max(float(start) + 0.05, float(end)), str(text).strip())
-        for start, end, text in (captions or [])
-        if str(text).strip()
-    ]
     duration = max(0.2, float(seconds))
+    min_span = min(0.4, duration / max(2, len(spoken) or 1))
+
+    def _window(start: float, end: float) -> tuple[float, float] | None:
+        start_at = max(0.0, min(duration, float(start)))
+        end_at = max(start_at, min(duration, float(end)))
+        if end_at - start_at < min_span or start_at >= duration - 0.05:
+            return None
+        return start_at, end_at
+
+    caption_rows: list[tuple[float, float, str]] = []
+    for start, end, text in captions or []:
+        if not str(text).strip():
+            continue
+        window = _window(start, end)
+        if window is None:
+            continue
+        caption_rows.append((window[0], window[1], str(text).strip()))
     if spoken and caption_rows and len(spoken) == len(caption_rows):
         return [(start, end, line) for (start, end, _caption), line in zip(caption_rows, spoken)]
     if spoken:
