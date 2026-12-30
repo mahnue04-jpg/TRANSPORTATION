@@ -138,3 +138,28 @@ def test_invalid_character_rig_is_rejected():
             authorized=True,
         )
     assert exc.value.code == "INVALID_RIG"
+
+
+def test_imported_shot_layouts_are_visually_distinct(tmp_path: Path):
+    still = tmp_path / "kettle.png"
+    write_fictional_product_still(still, kind="kettle", title="Northwind Kettle")
+    product = Image.open(still).convert("RGB")
+    from app.core.nova.creative_studio.director_library import draw_imported_frame
+
+    hashes = []
+    for shot in range(5):
+        frame = draw_imported_frame(
+            width=960,
+            height=540,
+            title="Northwind Kettle — steady heat",
+            caption=f"Calder waits on the boil, shot {shot + 1}.",
+            cta="Northwind Kettle · fictional kitchen brand",
+            product=product,
+            palette=((40, 56, 64), (180, 156, 120)),
+            shot_index=shot,
+            shot_count=5,
+            t=float(shot),
+            characters=[{"name": "Calder Finch", "color": (72, 108, 140)}],
+        )
+        hashes.append(frame.tobytes())
+    assert len({item for item in hashes}) == 5

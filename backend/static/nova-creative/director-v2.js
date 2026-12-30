@@ -672,6 +672,10 @@
       setStatus("Import an original still, footage, or authorized audio below, then continue.");
       return Promise.resolve();
     }
+    if (action === "export_deliverable" && lastState && lastState.category === "movie") {
+      var movieAsk = ($("director-v2-input") && $("director-v2-input").value || "").trim().toLowerCase();
+      if (movieAsk === "production" || movieAsk === "full_length") payload.full_length = true;
+    }
     if (action === "revise_scene") {
       var draft = ($("director-v2-input") && $("director-v2-input").value || "").trim();
       if (!draft) {

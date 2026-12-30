@@ -11,6 +11,7 @@ from app.core.nova.creative_studio.director_acceptance import (
     FIXTURES,
     _session_fixture,
     movie_preview_seconds,
+    movie_production_seconds,
     render_category_preview,
 )
 from app.core.nova.creative_studio.director_longform import (
@@ -263,6 +264,81 @@ def test_stale_chapters_are_not_resumed_after_plan_key_rewrite(tmp_path):
 def test_movie_preview_defaults_to_short_not_1800():
     assert movie_preview_seconds() <= 30
     assert movie_preview_seconds() < 1800
+    assert movie_production_seconds() == 1800
+    assert movie_production_seconds({"plan": {"duration_seconds": 120}}) == 120
+    assert movie_preview_seconds() < movie_production_seconds()
+
+
+def test_movie_full_length_export_is_opt_in(monkeypatch):
+    director = CreativeDirector()
+    presented = director.create_session(
+        "owner-a",
+        prompt="The Lantern Cartographers",
+        category="movie",
+        mode="guided",
+    )
+    director.apply_action("owner-a", presented["id"], "update_plan", {"category": "movie", "title": "The Lantern Cartographers"})
+    director.apply_action("owner-a", presented["id"], "create_project", {"title": "The Lantern Cartographers"})
+    director.apply_action(
+        "owner-a",
+        presented["id"],
+        "acknowledge_rights",
+        {"original_or_cleared": True, "consent_acknowledged": True},
+    )
+    raw = director.store.get("owner-a", presented["id"])
+    assert raw is not None
+    raw["artifacts"] = [{"name": "preview.mp4", "kind": "video", "path": "preview.mp4"}]
+    raw["stage"] = "review_revise"
+    raw["next_action"] = "export_deliverable"
+    director.store.save(raw)
+    calls: list[dict] = []
+
+    def fake_render(session, root, **kwargs):
+        calls.append(kwargs)
+        return {
+            "ok": True,
+            "artifacts": [{"name": "movie-full.mp4", "kind": "video", "path": "movie-full.mp4"}],
+            "rendered_seconds": kwargs.get("longform_seconds"),
+        }
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.director_acceptance.render_category_preview",
+        fake_render,
+    )
+    current = director.get_session("owner-a", presented["id"])
+    approval = director.approve(
+        "owner-a",
+        presented["id"],
+        action="export_deliverable",
+        plan_version=current["plan_version"],
+        effect="private_download",
+    )
+    preview_export = director.apply_action(
+        "owner-a",
+        presented["id"],
+        "export_deliverable",
+        {},
+        approval_id=approval["approval"]["id"],
+    )
+    assert calls == []
+    assert preview_export["action_result"].get("full_length") is not True
+    current = director.get_session("owner-a", presented["id"])
+    approval = director.approve(
+        "owner-a",
+        presented["id"],
+        action="export_deliverable",
+        plan_version=current["plan_version"],
+        effect="private_download",
+    )
+    production = director.apply_action(
+        "owner-a",
+        presented["id"],
+        "export_deliverable",
+        {"full_length": True},
+        approval_id=approval["approval"]["id"],
+    )
+    assert calls and calls[0].get("longform_seconds") == 1800
+    assert production["action_result"].get("full_length") is True
 
 
 def test_second_image_preview_replaces_isolated_output(tmp_path):

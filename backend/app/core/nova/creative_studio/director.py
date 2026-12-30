@@ -293,7 +293,7 @@ CUSTOMER_NEXT_ACTION = {
     "assign_media": "Import an original product still, presenter, footage, or authorized audio. Draft preview stays a labeled placeholder if you skip this.",
     "start_local_preview": "Approve, then start a local illustrated preview. Paid generation stays off.",
     "poll_status": "Wait for the local preview to finish, or refresh this page.",
-    "export_deliverable": "Prepare a private download. Nothing is published.",
+    "export_deliverable": "Prepare a private download. Nothing is published. For a movie, type production then continue only if you want the reviewed full-length export; the 30-second preview stays separate.",
     "download": "Download your private file. It is not published.",
     "resume_or_export": "Continue this project or export a private file.",
     "resume": "Continue this saved project.",
@@ -1190,7 +1190,7 @@ class CreativeDirector:
         if action == "poll_status":
             return {"ok": True, "message": "Status restored from saved Director state.", "stage": session["stage"]}
         if action == "export_deliverable":
-            return self._export_deliverable(session)
+            return self._export_deliverable(session, payload)
         if action == "cancel":
             session["status"] = "cancelled"
             has_file = any(
@@ -1840,7 +1840,36 @@ class CreativeDirector:
         session["status"] = "in_progress"
         return result
 
-    def _export_deliverable(self, session: dict[str, Any]) -> dict[str, Any]:
+    def _export_deliverable(self, session: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        payload = payload or {}
+        if session.get("category") == "movie" and payload.get("full_length") is True:
+            from app.core.nova.creative_studio.director_acceptance import movie_production_seconds, render_category_preview
+
+            rights = (session.get("plan") or {}).get("rights") or {}
+            if rights.get("original_or_cleared") is not True:
+                raise DirectorError("RIGHTS_REQUIRED", "Confirm original or rights-cleared fixtures before production export.")
+            production = render_category_preview(
+                session,
+                isolated_media_root(),
+                longform_seconds=movie_production_seconds(session),
+            )
+            _merge_file_artifacts(session, production.get("artifacts") or [])
+            quality = production.get("quality") or {}
+            session["quality_class"] = quality.get("quality_class") or session.get("quality_class")
+            session["stage"] = "delivered"
+            session["next_action"] = "download"
+            session["status"] = "delivered"
+            return {
+                "ok": True,
+                "message": (
+                    "Private full-length movie export is ready. Preview stayed capped. Nothing was published. "
+                    "Illustrated chapters, not photoreal cinema."
+                ),
+                "artifacts": session.get("artifacts") or [],
+                "publishing": False,
+                "full_length": True,
+                "rendered_seconds": production.get("rendered_seconds"),
+            }
         artifacts = [row for row in session.get("artifacts") or [] if row.get("path")]
         if not artifacts:
             raise DirectorError("NOT_READY", "There is no local deliverable to export yet.")

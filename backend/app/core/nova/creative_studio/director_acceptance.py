@@ -55,6 +55,8 @@ FIXTURES: dict[str, dict[str, Any]] = {
         "height": 540,
         "captions": [
             "Northwind Kettle keeps the morning calm.",
+            "Calder waits on the boil, then pours.",
+            "Steam at the spout, kettle in frame.",
             "One kettle. Clear heat. No borrowed claims.",
             "Fictional brand · private Studio preview.",
         ],
@@ -71,6 +73,9 @@ FIXTURES: dict[str, dict[str, Any]] = {
         "captions": [
             "Pip folded a paper moon and set it on the hill.",
             "Tilda the lantern-cart mapper hummed a new path.",
+            "The crease turned, and Pip waved the lantern twice.",
+            "Tilda counted the next harbor mark aloud.",
+            "They shared the map and waited for the glow.",
             "They followed the silver crease until morning.",
         ],
         "characters": [
@@ -89,6 +94,8 @@ FIXTURES: dict[str, dict[str, Any]] = {
         "captions": [
             "Last Platform Waltz — original Copper Rail Trio.",
             "Brass on the downbeat, windows on the cut.",
+            "Nico turns; Remy answers on the rim.",
+            "Cue cut on the platform waltz.",
             "No licensed catalog. No borrowed hook.",
         ],
         "characters": [
@@ -127,7 +134,9 @@ FIXTURES: dict[str, dict[str, Any]] = {
         "seconds_variants": (15, 30, 60),
         "captions": [
             "Willow & Pine Provisions opens at first light.",
+            "Maren sets the crate, then the counter.",
             "Original grocer, original shelves, original story.",
+            "Visit the aisle, then the porch light.",
             "Willow & Pine Provisions · fictional grocer.",
         ],
         "characters": [{"name": "Maren Willow", "color": (96, 132, 88)}],
@@ -166,13 +175,23 @@ def _test_seconds(default: float) -> float:
 
 
 def movie_preview_seconds() -> float:
-    """HTTP/local movie preview cap. Never the 1800s acceptance encode."""
+    """HTTP/local movie preview cap. Never the 1800s production encode."""
     raw = str(os.getenv("NOVA_CREATIVE_DIRECTOR_MOVIE_PREVIEW_SECONDS") or "12").strip()
     try:
         value = float(raw)
     except ValueError:
         value = 12.0
     return _test_seconds(min(max(value, 2.0), 30.0))
+
+
+def movie_production_seconds(session: dict[str, Any] | None = None) -> float:
+    """Reviewed long-form export cap. Separate from the 30-second preview."""
+    wanted = 1800.0
+    if session:
+        plan = session.get("plan") or {}
+        if plan.get("duration_seconds"):
+            wanted = float(plan["duration_seconds"])
+    return min(max(wanted, 2.0), float(plan_duration_cap("movie")))
 
 
 def _session_fixture(category: str, session: dict[str, Any]) -> dict[str, Any]:
@@ -472,12 +491,8 @@ def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     fx = _session_fixture("childrens_story", session)
     video = work / "A03-pip-paper-moon.mp4"
     seconds = _test_seconds(fx["seconds"])
-    marks = [0.0, seconds * 40 / 150, seconds * 90 / 150, seconds]
-    captions = [
-        (marks[0], max(marks[1], 0.2), fx["captions"][0]),
-        (min(marks[1], seconds), min(max(marks[2], marks[1] + 0.2), seconds), fx["captions"][1]),
-        (min(marks[2], seconds), seconds, fx["captions"][2]),
-    ]
+    lines = list(fx["captions"] or ["Pip folded a paper moon and set it on the hill."])
+    captions = _timed_captions(lines, seconds)
     write_srt(work / "A03-pip-paper-moon.srt", captions)
     probe = assemble_talking_clip(
         work=work / "encode",
@@ -499,8 +514,8 @@ def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         "ok": True,
         "message": _quality_note(
             session,
-            "Original children's story preview assembled with expressive puppet cast, timed dialogue captions, and original score. Draft placeholder. Not photoreal animation.",
-            "Original children's story preview composited from imported character or background stills. User-imported media. Not Magical Forest. Not photoreal animation.",
+            "Original children's story preview assembled with expressive puppet cast, timed dialogue captions, and original score. Approximate mouth motion from caption windows and local RMS, not phoneme-accurate lip sync. Draft placeholder. Not photoreal animation.",
+            "Original children's story preview composited from imported character or background stills with approximate mouth motion from caption windows and local RMS. Not phoneme-accurate. User-imported media. Not Magical Forest. Not photoreal animation.",
         ),
         "acceptance_id": "A03",
         "artifacts": [_artifact("video", video, probe), _artifact("caption", work / "A03-pip-paper-moon.srt")],
@@ -508,6 +523,8 @@ def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
             "duration_target": fx["seconds"],
             "genuine_photoreal_motion": False,
             "lip_sync": False,
+            "mouth_cues": probe.get("mouth_cues") or "timed_caption_windows_and_oscillation",
+            "phoneme_accurate": False,
             "render_mode": probe.get("render_mode") or "illustrated_puppet_keyframes",
             "quality_class": probe.get("quality_class") or "draft_placeholder",
             "motion_probe": evidence,

@@ -66,6 +66,8 @@ test("director remounts after in-place auth and ignores stale responses", () => 
   assert.match(js, /FormData/);
   assert.match(js, /\/library/);
   assert.match(js, /action === "revise_scene"/);
+  assert.match(js, /full_length/);
+  assert.match(js, /category === "movie"/);
   assert.match(js, /Edit this scene/);
   assert.match(js, /Type a scene heading/);
   assert.match(js, /scene\\s\+/);

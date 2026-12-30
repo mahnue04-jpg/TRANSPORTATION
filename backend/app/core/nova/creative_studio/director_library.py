@@ -474,38 +474,69 @@ def draw_imported_frame(
     assert_fixture_is_original(title, caption, cta)
     width = max(320, int(width) - int(width) % 2)
     height = max(240, int(height) - int(height) % 2)
-    canvas = Image.new("RGB", (width, height), palette[0])
+    shift = (shot_index % 5 - 2) * 14
+    pal0 = tuple(max(0, min(255, c + shift)) for c in palette[0])
+    pal1 = tuple(max(0, min(255, c - shift // 2)) for c in palette[1])
+    canvas = Image.new("RGB", (width, height), pal0)
     draw = ImageDraw.Draw(canvas)
     pan = int(18 * math.sin(t * 0.45 + shot_index))
+    layout = int(shot_index) % 5
     for y in range(height):
         mix = y / max(1, height - 1)
-        color = tuple(int(palette[0][i] * (1 - mix) + palette[1][i] * mix) for i in range(3))
+        if layout == 2:
+            mix = 1.0 - mix
+        color = tuple(int(pal0[i] * (1 - mix) + pal1[i] * mix) for i in range(3))
         draw.line((0, y, width, y), fill=color)
     if background is not None:
         bg = background.convert("RGB")
         bg.thumbnail((width, height), Image.Resampling.LANCZOS)
-        canvas.paste(bg, ((width - bg.size[0]) // 2 + pan // 2, (height - bg.size[1]) // 2))
+        bg_x = (width - bg.size[0]) // 2 + (pan if layout != 3 else -pan)
+        bg_y = (height - bg.size[1]) // 2
+        if layout == 4:
+            bg_y = max(0, bg_y - height // 12)
+        canvas.paste(bg, (bg_x, bg_y))
     hero = product
     extras = list(character_stills or [])
     if hero is None and extras:
         hero = extras[0]
         extras = extras[1:]
+    if extras and layout == 3:
+        extras, hero_swap = extras[1:], extras[0]
+        if hero is not None:
+            extras = [hero] + extras
+        hero = hero_swap
     if hero is not None:
         still = hero.convert("RGB")
-        box_w = int(width * 0.72)
-        box_h = int(height * 0.52)
+        if layout == 1:
+            box_w, box_h = int(width * 0.88), int(height * 0.58)
+        elif layout in {2, 3}:
+            box_w, box_h = int(width * 0.46), int(height * 0.50)
+        elif layout == 4:
+            box_w, box_h = int(width * 0.40), int(height * 0.34)
+        else:
+            box_w, box_h = int(width * 0.62), int(height * 0.48)
         still.thumbnail((box_w, box_h), Image.Resampling.LANCZOS)
-        hero_x = (width - still.size[0]) // 2 + pan
-        hero_y = int(height * 0.18) + int(6 * math.sin(t * 0.9 + shot_index))
+        bob = int(6 * math.sin(t * 0.9 + shot_index))
+        if layout == 2:
+            hero_x = max(8, int(width * 0.06) + pan)
+        elif layout == 3:
+            hero_x = min(width - still.size[0] - 8, int(width * 0.50) - pan)
+        else:
+            hero_x = (width - still.size[0]) // 2 + pan
+        hero_y = int(height * (0.16 if layout != 4 else 0.22)) + bob
         canvas.paste(still, (hero_x, hero_y))
     for index, extra in enumerate(extras[:3]):
         chip = extra.convert("RGB")
-        chip.thumbnail((int(width * 0.18), int(height * 0.18)), Image.Resampling.LANCZOS)
-        canvas.paste(chip, (24 + index * (chip.size[0] + 12), int(height * 0.56)))
-    if rig:
+        chip.thumbnail((int(width * 0.16), int(height * 0.16)), Image.Resampling.LANCZOS)
+        chip_x = 20 + index * (chip.size[0] + 10)
+        if layout == 2:
+            chip_x = width - 20 - (index + 1) * (chip.size[0] + 10)
+        canvas.paste(chip, (chip_x, int(height * 0.54)))
+    if rig or characters:
         from app.core.nova.creative_studio.director_motion import visible_cast
 
-        cast, _extras = visible_cast(characters or [{"name": rig.get("name") or "Cast", "color": (216, 140, 88)}])
+        fallback_name = ((rig or {}).get("name") if isinstance(rig, dict) else None) or "Cast"
+        cast, _extras = visible_cast(characters or [{"name": fallback_name, "color": (216, 140, 88)}])
         n = max(1, len(cast))
         ground_y = int(height * 0.70)
         interacting = n >= 2 and (shot_index % 2 == 1)

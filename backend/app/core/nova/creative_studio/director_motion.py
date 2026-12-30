@@ -361,7 +361,11 @@ def _shot_count(duration: float) -> int:
         return 3
     if duration < 40:
         return 5
-    return 6
+    if duration < 90:
+        return 8
+    if duration < 160:
+        return 12
+    return 16
 
 
 def _draw_lamp(
@@ -714,6 +718,48 @@ def encode_motion_video(
     return probe
 
 
+def _rms_mouth_series(wav: Path | None, *, fps: int, frame_count: int) -> list[float] | None:
+    """Per-frame RMS 0-1 from a local WAV. Approximate energy, not phonemes."""
+    if wav is None or not Path(wav).is_file() or frame_count <= 0 or fps <= 0:
+        return None
+    try:
+        with wave.open(str(wav), "rb") as handle:
+            channels = max(1, handle.getnchannels())
+            width = handle.getsampwidth()
+            rate = handle.getframerate() or 24000
+            frames = handle.readframes(handle.getnframes())
+    except Exception:
+        return None
+    if width != 2 or not frames:
+        return None
+    sample_count = len(frames) // 2
+    values = array.array("h")
+    values.frombytes(frames[: sample_count * 2])
+    if channels > 1:
+        mono = [
+            sum(values[pos : pos + channels]) / channels
+            for pos in range(0, len(values) - channels + 1, channels)
+        ]
+    else:
+        mono = list(values)
+    if not mono:
+        return None
+    hop = max(1, int(rate / fps))
+    series: list[float] = []
+    peak = 1.0
+    for index in range(frame_count):
+        start = min(len(mono) - 1, index * hop)
+        end = min(len(mono), start + hop)
+        chunk = mono[start:end] or [0.0]
+        rms = math.sqrt(sum(sample * sample for sample in chunk) / len(chunk))
+        series.append(rms)
+        if rms > peak:
+            peak = rms
+    if peak <= 1e-6:
+        return [0.0] * frame_count
+    return [min(1.0, value / peak) for value in series]
+
+
 def local_beat_times(wav: Path, seconds: float, *, min_cuts: int = 3, max_cuts: int = 8) -> list[float]:
     """Approximate RMS peaks for music-video cuts. Not a licensed beat grid."""
     duration = max(0.4, float(seconds))
@@ -869,6 +915,7 @@ def encode_imported_still_motion(
         cmd.extend(["-an"])
     cmd.append(str(output))
     frames = max(1, int(round(duration * rate)))
+    envelope = _rms_mouth_series(audio_path, fps=rate, frame_count=frames)
     log_path = output.with_suffix(".ffmpeg.log")
     poster = work / "imported-poster.png"
     with log_path.open("wb") as log_handle:
@@ -898,8 +945,12 @@ def encode_imported_still_motion(
                 elif local > local_len - edge:
                     fade = max(0.0, (local_len - local) / edge)
                 fade = max(0.55, min(1.0, fade))
-                speaking = any(start <= t < end for start, end, _text in captions)
-                mouth = (0.35 + 0.65 * abs(math.sin(t * 17.0))) if speaking else 0.08 + 0.08 * abs(math.sin(t * 3.0))
+                speaking = any(cap_start <= t < cap_end for cap_start, cap_end, _text in captions)
+                if envelope is not None:
+                    energy = envelope[index] if index < len(envelope) else 0.0
+                    mouth = (0.22 + 0.78 * energy) if speaking else 0.06 + 0.12 * energy
+                else:
+                    mouth = (0.35 + 0.65 * abs(math.sin(t * 17.0))) if speaking else 0.08 + 0.08 * abs(math.sin(t * 3.0))
                 caption = _caption_at(captions, t, caption_fallback)
                 frame = draw_imported_frame(
                     width=width,
@@ -928,7 +979,7 @@ def encode_imported_still_motion(
                 except BrokenPipeError as exc:
                     raise DirectorMediaError("ENCODE_FAILED", "ffmpeg closed the imported-frame pipe early") from exc
             proc.stdin.close()
-            proc.wait(timeout=max(90, int(duration * 4) + 90))
+            proc.wait(timeout=max(90, int(duration * 12) + 120))
         except Exception:
             try:
                 if proc.stdin:
@@ -955,7 +1006,11 @@ def encode_imported_still_motion(
             "render_mode": "imported_still_composite",
             "genuine_photoreal_motion": False,
             "lip_sync": False,
-            "mouth_cues": "timed_caption_windows_and_oscillation",
+            "mouth_cues": (
+                "caption_windows_and_local_rms_approximate"
+                if envelope is not None
+                else "timed_caption_windows_and_oscillation"
+            ),
             "illustrated_original": True,
             "paid_provider_charges": False,
             "shot_count": shots,
@@ -1128,8 +1183,12 @@ def assemble_talking_clip(
         return encoded
     if imported_still is not None and imported_still.is_file():
         beats = None
-        if skip_speech and imported_audio is not None and imported_audio.is_file():
-            beats = local_beat_times(audio, seconds)
+        if audio is not None and Path(audio).is_file():
+            beats = local_beat_times(
+                audio,
+                seconds,
+                max_cuts=min(24, max(8, int(seconds // 3) or 8)),
+            )
         encoded = encode_imported_still_motion(
             work=work,
             output=output,
