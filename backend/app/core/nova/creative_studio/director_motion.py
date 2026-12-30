@@ -51,20 +51,43 @@ def wrap_text_to_width(
     max_width: int,
     max_rows: int,
 ) -> list[str]:
-    """Pixel-measured wrap. Ellipsis only when rows are exhausted."""
+    """Pixel-measured wrap. Ellipsis only when rows are exhausted.
+
+    Oversized tokens are split so no returned line exceeds max_width.
+    """
     raw = " ".join(str(text or "").split())
     if not raw or max_rows <= 0 or max_width <= 8:
         return []
 
     def _width(value: str) -> int:
+        if not value:
+            return 0
         box = draw.textbbox((0, 0), value, font=font)
         return int(box[2] - box[0])
 
-    words = raw.split(" ")
+    def _chunks(word: str) -> list[str]:
+        if _width(word) <= max_width:
+            return [word]
+        parts: list[str] = []
+        buf = ""
+        for char in word:
+            trial = buf + char
+            if buf and _width(trial) > max_width:
+                parts.append(buf)
+                buf = char
+            else:
+                buf = trial
+        if buf:
+            parts.append(buf)
+        return parts or [word[:1]]
+
+    tokens: list[str] = []
+    for word in raw.split(" "):
+        tokens.extend(_chunks(word))
     lines: list[str] = []
     current = ""
     remaining = False
-    for index, word in enumerate(words):
+    for index, word in enumerate(tokens):
         candidate = word if not current else f"{current} {word}"
         if _width(candidate) <= max_width:
             current = candidate
@@ -72,14 +95,8 @@ def wrap_text_to_width(
         if current:
             lines.append(current)
             current = word
-        else:
-            cut = word
-            while cut and _width(cut) > max_width:
-                cut = cut[:-1]
-            lines.append(cut or word[:1])
-            current = word[len(cut):] if cut else ""
         if len(lines) >= max_rows:
-            remaining = index < len(words) - 1 or bool(current)
+            remaining = index < len(tokens) - 1 or bool(current)
             current = ""
             break
     if current and len(lines) < max_rows:
@@ -94,6 +111,38 @@ def wrap_text_to_width(
             last = last[:-1].rstrip()
         lines[-1] = (last + ellipsis) if last else ellipsis
     return lines
+
+
+def text_line_step(draw: ImageDraw.ImageDraw, font: ImageFont.ImageFont, *, minimum: int = 14) -> int:
+    """Line advance at least the measured glyph height plus a 4px gap."""
+    box = draw.textbbox((0, 0), "Hg", font=font)
+    return max(minimum, int(box[3] - box[1]) + 4)
+
+
+def timed_speech_cues(
+    captions: list[tuple[float, float, str]],
+    dialogue: list[str],
+    seconds: float,
+) -> list[tuple[float, float, str]]:
+    """Prefer spoken dialogue on the caption/scene clock when both are present."""
+    spoken = [str(line).strip() for line in (dialogue or []) if str(line).strip()]
+    caption_rows = [
+        (max(0.0, float(start)), max(float(start) + 0.05, float(end)), str(text).strip())
+        for start, end, text in (captions or [])
+        if str(text).strip()
+    ]
+    duration = max(0.2, float(seconds))
+    if spoken and caption_rows and len(spoken) == len(caption_rows):
+        return [(start, end, line) for (start, end, _caption), line in zip(caption_rows, spoken)]
+    if spoken:
+        width = duration / len(spoken)
+        rows: list[tuple[float, float, str]] = []
+        for index, line in enumerate(spoken):
+            start = index * width
+            end = duration if index == len(spoken) - 1 else (index + 1) * width
+            rows.append((start, end, line))
+        return rows
+    return caption_rows
 
 
 def extras_overlay_text(extras: int, *, width: int) -> str:
@@ -222,7 +271,7 @@ def speak_timed_cues(
         ),
         key=lambda row: row[0],
     )
-    for start, end, text in ordered:
+    for index, (start, end, text) in enumerate(ordered):
         if not text:
             placed.append({"start": start, "end": end, "text": "", "silence": True})
             continue
@@ -233,17 +282,29 @@ def speak_timed_cues(
             placed.append({"start": start, "end": end, "text": text, "ok": False})
             continue
         with wave.open(str(spoken["path"]), "rb") as handle:
-            samples = _pcm_mono_s16(
-                handle.readframes(handle.getnframes()),
-                channels=handle.getnchannels(),
-                width=handle.getsampwidth(),
-                rate=handle.getframerate(),
-                target_rate=rate,
+            samples = array.array(
+                "h",
+                _pcm_mono_s16(
+                    handle.readframes(handle.getnframes()),
+                    channels=handle.getnchannels(),
+                    width=handle.getsampwidth(),
+                    rate=handle.getframerate(),
+                    target_rate=rate,
+                ),
             )
+        next_start = ordered[index + 1][0] if index + 1 < len(ordered) else duration
         i0 = min(total, max(0, int(start * rate)))
-        i1 = min(total, max(i0 + 1, int(end * rate)))
-        span = min(len(samples), i1 - i0)
-        bed[i0 : i0 + span] = samples[:span]
+        i_limit = min(total, max(i0 + 1, int(min(duration, next_start) * rate)))
+        available = max(1, i_limit - i0)
+        truncated = len(samples) > available
+        if truncated:
+            fade = min(max(1, int(0.04 * rate)), available)
+            chunk = array.array("h", samples[:available])
+            for offset in range(fade):
+                gain = offset / float(fade)
+                chunk[-(offset + 1)] = int(chunk[-(offset + 1)] * gain)
+            samples = chunk
+        bed[i0 : i0 + len(samples)] = samples
         placed.append(
             {
                 "start": start,
@@ -251,6 +312,8 @@ def speak_timed_cues(
                 "text": text,
                 "ok": True,
                 "offset_seconds": i0 / float(rate),
+                "placed_seconds": len(samples) / float(rate),
+                "truncated": truncated,
                 "silence": False,
             }
         )
@@ -405,9 +468,9 @@ def draw_motion_frame(
     )
     extras_line = extras_overlay_text(extras, width=width)
     extras_lines = wrap_text_to_width(draw, extras_line, extras_font, usable, 1) if extras_line else []
-    title_h = max(18, height // 24)
-    shot_h = max(16, height // 28)
-    extras_h = max(16, height // 32)
+    title_h = text_line_step(draw, title_font, minimum=max(18, height // 28))
+    shot_h = text_line_step(draw, shot_font, minimum=max(16, height // 32))
+    extras_h = text_line_step(draw, extras_font, minimum=max(16, height // 36))
     bar_h = 10 + len(title_lines) * title_h + len(shot_lines) * shot_h + len(extras_lines) * extras_h + 10
     bar_h = max(bar_h, 64)
     draw.rectangle((0, 0, width, bar_h), fill=(16, 14, 12))
@@ -423,7 +486,7 @@ def draw_motion_frame(
         y += extras_h
     cap_lines = wrap_text_to_width(draw, caption, cap_font, usable, 2)
     cta_lines = wrap_text_to_width(draw, cta, cta_font, usable, 2) if cta else []
-    cap_line_h = max(18, height // 26)
+    cap_line_h = text_line_step(draw, cap_font, minimum=max(18, height // 30))
     cap_h = 10 + (len(cap_lines) + len(cta_lines)) * cap_line_h + 8
     cap_top = max(bar_h + 8, height - cap_h)
     draw.rectangle((0, cap_top, width, height), fill=(16, 14, 12))
@@ -681,9 +744,7 @@ def assemble_talking_clip(
     work.mkdir(parents=True, exist_ok=True)
     score = work / "score.wav"
     write_score_wav(score, seconds=seconds, mood=mood, genre=genre)
-    timed = list(captions or [])
-    if not timed and dialogue:
-        timed = [(0.0, float(seconds), " ".join(str(line) for line in dialogue if str(line).strip()))]
+    timed = timed_speech_cues(list(captions or []), list(dialogue or []), seconds)
     speech = speak_timed_cues(timed, work / "speech.wav", seconds=seconds)
     mixed = work / "mix.wav"
     padded = work / "program.wav"

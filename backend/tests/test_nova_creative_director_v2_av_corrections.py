@@ -25,9 +25,12 @@ from app.core.nova.creative_studio.director_media import (
     wav_duration_seconds,
 )
 from app.core.nova.creative_studio.director_motion import (
+    _font,
     assemble_talking_clip,
     draw_motion_frame,
     speak_timed_cues,
+    text_line_step,
+    timed_speech_cues,
     wrap_text_to_width,
 )
 from app.core.nova.creative_studio.director import CreativeDirector
@@ -209,6 +212,12 @@ def test_wrap_text_fits_pixel_width_and_ellipses():
     clipped = wrap_text_to_width(draw, huge, font, max_width=200, max_rows=2)
     assert len(clipped) == 2
     assert clipped[-1].endswith("…") or clipped[-1].endswith("...")
+    token = "W" * 80
+    split = wrap_text_to_width(draw, f"Harbor {token} glow", font, max_width=120, max_rows=4)
+    assert split
+    for line in split:
+        box = draw.textbbox((0, 0), line, font=font)
+        assert box[2] - box[0] <= 120
 
 
 def _right_margin_is_bar(image, *, y0: int, y1: int, margin: int = 10) -> bool:
@@ -262,6 +271,12 @@ def test_portrait_and_landscape_long_text_do_not_clip():
     assert _right_margin_is_bar(portrait, y0=portrait.size[1] - 64, y1=portrait.size[1])
     assert _right_margin_is_bar(landscape, y0=0, y1=56)
     assert _right_margin_is_bar(landscape, y0=landscape.size[1] - 56, y1=landscape.size[1])
+    from PIL import ImageDraw
+
+    probe = ImageDraw.Draw(landscape)
+    title_font = _font(max(15, min(28, 540 // 22)))
+    glyph = probe.textbbox((0, 0), "Hg", font=title_font)
+    assert text_line_step(probe, title_font, minimum=18) >= (glyph[3] - glyph[1])
 
 
 @pytest.mark.skipif(not HAS_ESPEAK, reason="espeak-ng required for timed cues")
@@ -287,6 +302,51 @@ def test_timed_cues_follow_scene_clock_and_are_idempotent(tmp_path: Path):
     assert abs(_window_db(dest, 0.3, 1.6) - early) < 8.0
     assert abs(_window_db(dest, 6.2, 7.6) - late) < 8.0
     assert dest.stat().st_size == len(stamp) or abs(wav_duration_seconds(dest) - 10.0) <= 0.08
+
+
+@pytest.mark.skipif(not HAS_ESPEAK, reason="espeak-ng required for timed cues")
+def test_timed_cues_overflow_into_silence_instead_of_hard_cut(tmp_path: Path):
+    dest = tmp_path / "overflow.wav"
+    long_line = "Harbor Lamp Co original brass lantern evening walk along the fictional harbor wall."
+    result = speak_timed_cues(
+        [(0.0, 0.6, long_line), (6.0, 7.5, "Second harbor mark.")],
+        dest,
+        seconds=8.0,
+    )
+    assert result["ok"] is True
+    first = result["cues"][0]
+    assert first.get("placed_seconds", 0) > 0.6
+    assert _window_db(dest, 1.0, 1.8) > SILENCE_DB  # finishes the word after the caption window
+    assert _window_db(dest, 6.2, 7.2) > SILENCE_DB  # later cue still lands
+    tight = tmp_path / "tight.wav"
+    clipped = speak_timed_cues(
+        [(0.0, 0.4, long_line), (1.0, 2.2, "Second harbor mark.")],
+        tight,
+        seconds=3.0,
+    )
+    assert clipped["cues"][0].get("truncated") is True
+    assert clipped["cues"][1].get("ok") is True
+    assert _window_db(tight, 1.15, 2.0) > SILENCE_DB
+
+
+def test_timed_speech_cues_prefer_dialogue_on_caption_clock():
+    captions = [(0.0, 8.0, "The Lantern Cartographers — Chapter 1"), (8.0, 30.0, "Harbor marks")]
+    dialogue = [
+        "Harbor marks. Wren traces the lantern map.",
+        "Bram counts the next harbor mark aloud.",
+    ]
+    timed = timed_speech_cues(captions, dialogue, 30.0)
+    assert timed[0][0] == 0.0
+    assert timed[0][1] == 8.0
+    assert timed[0][2] == dialogue[0]
+    assert timed[1][2] == dialogue[1]
+    assert "Chapter 1" not in timed[0][2]
+    social = timed_speech_cues(
+        [(0.0, 2.0, "Harbor Lamp Co lights the evening walk.")],
+        ["Harbor Lamp Co lights the evening walk."],
+        2.0,
+    )
+    assert social[0][2] == "Harbor Lamp Co lights the evening walk."
 
 
 @pytest.mark.skipif(not HAS_FFMPEG or not HAS_ESPEAK, reason="ffmpeg+espeak required")
