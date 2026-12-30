@@ -1138,8 +1138,9 @@ class CreativeDirector:
             session["library_hint"] = recommended
         else:
             session.pop("library_hint", None)
-        # Preflight only: unlock professional assign_media without rewinding review/export/delivery.
-        if str(session.get("stage") or "") == "preflight":
+        # Preflight and approved_render: unlock or re-block professional media.
+        # Do not rewind review, export, delivery, or an in-flight render.
+        if str(session.get("stage") or "") in {"preflight", "approved_render"}:
             self._validate_missing(session)
 
     def _apply_mode(self, session: dict[str, Any], mode: str) -> dict[str, Any]:

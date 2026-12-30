@@ -311,7 +311,7 @@ Local pytest: Director V2 suite **115 passed** (library + HTTP + UI + acceptance
 | Issue | Fix |
 |---|---|
 | All `DirectorMediaError` returned as `MEDIA_UNUSABLE` | Pass through `exc.code`. Cancelled/superseded preview returns the kept-edits result instead of a media error |
-| Media refresh rewound review/export/delivery | `_refresh_media_gate` only runs `_validate_missing` on `preflight` (professional unlock). Later stages keep `stage`/`next_action`. Hints still refresh |
+| Media refresh rewound review/export/delivery | `_refresh_media_gate` runs `_validate_missing` on `preflight` and `approved_render` only. Review/export/delivery/rendering keep `stage`. Professional reassignment off a qualifying role returns to `assign_media` |
 | Import left `stage_board` stale | `ingest_library` rebuilds `stage_board` after the gate |
 | Imported MP3/M4A failed speech mix | `ensure_pcm_wav` decodes to PCM before `mix_score_and_speech` |
 

@@ -152,6 +152,14 @@ def test_professional_import_unlocks_local_preview(tmp_path: Path):
     assert imported["stage"] == "approved_render"
     current = next(row for row in imported["stage_board"] if row.get("status") == "in_progress")
     assert current["id"] == "approved_render"
+    reassigned = director.apply_action(
+        "owner-a",
+        session["id"],
+        "assign_media",
+        {"asset_id": imported["imported"]["id"], "role": "background"},
+    )
+    assert reassigned["next_action"] == "assign_media"
+    assert reassigned["stage"] == "preflight"
 
 
 def test_unusable_imported_still_surfaces_a_remedy(tmp_path: Path):
