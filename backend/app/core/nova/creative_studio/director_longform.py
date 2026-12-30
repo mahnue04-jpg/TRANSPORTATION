@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.nova.creative_studio.director_media import (
+    AUDIO_MIX_VERSION,
     DirectorMediaError,
     SEAM_REPAIR_VERSION,
     concat_videos,
@@ -127,6 +128,7 @@ def render_or_resume_longform(
         "width": int(width),
         "height": int(height),
         "characters": _character_fingerprint(characters),
+        "audio_mix_version": AUDIO_MIX_VERSION,
     }
     manifest = load_manifest(work) if resume else {
         "schema": "amicor_director_longform_v1",

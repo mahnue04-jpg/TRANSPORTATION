@@ -25,6 +25,7 @@ from app.core.nova.creative_studio.soundtrack import SoundtrackError, write_orig
 FONT_PATH = Path(__file__).resolve().parent / "fonts" / "DejaVuSans.ttf"
 MAX_SCORE_SECONDS = 120.0
 SEAM_REPAIR_VERSION = 2
+AUDIO_MIX_VERSION = 2
 
 
 class DirectorMediaError(RuntimeError):

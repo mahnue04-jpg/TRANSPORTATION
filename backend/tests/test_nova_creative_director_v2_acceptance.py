@@ -289,6 +289,40 @@ def test_stale_chapters_are_not_resumed_after_plan_key_rewrite(tmp_path):
     assert retried["manifest"]["chapters"][0].get("plan_key") == rewritten
 
 
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_resume_rebuilds_chapters_when_audio_mix_version_is_stale(tmp_path):
+    work = tmp_path / "longform-stale-audio-mix"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    chapter = Path(first["manifest"]["chapters"][0]["path"])
+    chapter.write_bytes(b"stale-silent-chapter")
+    manifest = load_manifest(work)
+    stale_key = dict(manifest.get("plan_key") or {})
+    stale_key.pop("audio_mix_version", None)
+    manifest["plan_key"] = stale_key
+    for row in manifest.get("chapters") or []:
+        row["plan_key"] = stale_key
+        row["sha256"] = "stale"
+    save_manifest(work, manifest)
+    retried = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    rebuilt = Path(retried["manifest"]["chapters"][0]["path"])
+    assert retried.get("resumed") is not True
+    assert rebuilt.is_file() and rebuilt.stat().st_size > 1024
+    assert rebuilt.read_bytes() != b"stale-silent-chapter"
+    assert retried["manifest"]["plan_key"].get("audio_mix_version") == 2
+
+
 def test_movie_preview_defaults_to_short_not_1800():
     assert movie_preview_seconds() <= 30
     assert movie_preview_seconds() < 1800
