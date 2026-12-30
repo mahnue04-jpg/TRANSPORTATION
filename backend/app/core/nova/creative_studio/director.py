@@ -1035,11 +1035,9 @@ class CreativeDirector:
                     for row in session.get("artifacts") or []
                 )
                 session["stage"] = "review_revise" if has_file else "approved_render"
-            has_file = any(
-                row.get("path") or row.get("name") or row.get("filename")
-                for row in session.get("artifacts") or []
-            )
-            session["next_action"] = "resume_or_export" if has_file else "start_local_preview"
+                session["next_action"] = "resume_or_export" if has_file else "start_local_preview"
+            else:
+                session["next_action"] = STAGE_NEXT_ACTION.get(session.get("stage") or "idea", "resume")
             session["stage_board"] = _stage_board(session["stage"])
             return {"ok": True, "message": "Paused. Refresh or sign in again to resume this project."}
         if action == "back":

@@ -25,6 +25,10 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT", str(tmp_path / "director"))
     monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
     monkeypatch.delenv("NOVA_CREATIVE_MEDIA_DIR", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_REVIEW", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_SQLITE", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_MEDIA", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     reset_store_for_tests()
     yield
     reset_store_for_tests()
@@ -1001,6 +1005,37 @@ def test_pause_during_preview_leaves_rendering(monkeypatch):
     assert final["stage"] == "review_revise"
     assert final["next_action"] == "export_deliverable"
     assert any(row.get("name") == "preview.mp4" for row in final.get("artifacts") or [])
+
+
+def test_pause_away_from_preview_keeps_stage_next_action():
+    director = CreativeDirector()
+    session = director.create_session(
+        "owner-a",
+        prompt="Make a vertical video for Harbor Lamp Co, a fictional lantern shop.",
+        category="social_media_video",
+        mode="guided",
+    )
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "update_plan",
+        {"title": "Harbor Lamp Co evening", "category": "social_media_video"},
+    )
+    director.apply_action("owner-a", session["id"], "create_project", {"title": "Harbor Lamp Co evening"})
+    stored = director.store.get("owner-a", session["id"])
+    stored.setdefault("artifacts", []).append({"name": "leftover.mp4", "kind": "video", "path": "leftover.mp4"})
+    director.store.save(stored)
+    paused = director.apply_action("owner-a", session["id"], "pause", {})
+    assert paused["status"] == "paused"
+    assert paused["stage"] != "rendering"
+    assert paused["next_action"] != "start_local_preview"
+    assert paused["next_action"] != "resume_or_export"
+    assert paused["next_action"] == paused["guidance"]["next_action"] or paused["next_action"] in {
+        "generate_script",
+        "acknowledge_rights",
+        "validate_missing",
+        "create_project",
+    }
 
 
 def test_failed_preview_leaves_rendering_and_allows_retry_path(monkeypatch):

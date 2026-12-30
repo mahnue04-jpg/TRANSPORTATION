@@ -48,6 +48,10 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT", str(tmp_path / "director"))
     monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
     monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ACCEPTANCE_SECONDS", "2")
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_REVIEW", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_SQLITE", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_MEDIA", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     yield
 
 
@@ -368,6 +372,27 @@ def test_harbor_lamp_portrait_fixture_wraps_and_shows_a_lamp():
                 brassish += 1
     assert changed > 80
     assert brassish > 20
+    clamp = draw_motion_frame(
+        width=540,
+        height=960,
+        palette=fx["palette"],
+        title="Harbor Clamp Co — evening glow",
+        caption=caption,
+        cta="Visit harborclamp.example — fictional brand, not a live offer",
+        characters=fx["characters"],
+        t=2.0,
+        duration=45.0,
+        shot_index=0,
+        shot_count=6,
+        fade=1.0,
+        mouth=0.3,
+    )
+    clamp_changed = 0
+    for y in range(int(960 * 0.35), int(960 * 0.72)):
+        for x in range(int(540 * 0.62), int(540 * 0.92)):
+            if clamp.getpixel((x, y)) != no_lamp.getpixel((x, y)):
+                clamp_changed += 1
+    assert clamp_changed == 0
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg required")
@@ -578,3 +603,108 @@ def test_package_uses_single_willow_pine_brief(tmp_path: Path):
         assert "northwind" not in blob.lower()
         assert "willow" in blob.lower() or "pine" in blob.lower()
     assert result["quality"]["fictional_brand"] == "Willow & Pine Provisions"
+
+
+def test_longform_join_uses_chapter_open_seam_repair():
+    import inspect
+
+    from app.core.nova.creative_studio import director_longform as longform
+
+    source = inspect.getsource(longform)
+    assert "repair_chapter_open_seams" in source
+    assert "joiner = repair_chapter_open_seams if len(parts) > 1 else concat_videos" in source
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg required")
+def test_repair_chapter_open_seams_replaces_black_opener(tmp_path: Path):
+    import subprocess
+
+    from PIL import Image
+
+    from app.core.nova.creative_studio.director_media import repair_chapter_open_seams
+
+    part1 = tmp_path / "part1.mp4"
+    black = tmp_path / "black.mp4"
+    blue = tmp_path / "blue.mp4"
+    part2 = tmp_path / "part2.mp4"
+    listing = tmp_path / "part2.txt"
+    joined = tmp_path / "joined.mp4"
+
+    def _color(path: Path, color: str, seconds: str) -> None:
+        result = subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c={color}:s=320x180:d={seconds}:r=8",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-g",
+                "8",
+                "-keyint_min",
+                "8",
+                str(path),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 0 and path.is_file()
+
+    _color(part1, "red", "1")
+    _color(black, "black", "0.125")
+    _color(blue, "blue", "1")
+    listing.write_text(f"file '{black.resolve()}'\nfile '{blue.resolve()}'\n", encoding="utf-8")
+    concat = subprocess.run(
+        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(part2)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if concat.returncode != 0 or not part2.is_file():
+        concat = subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(listing),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                str(part2),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    assert concat.returncode == 0 and part2.is_file()
+    repair_chapter_open_seams([part1, part2], joined, work=tmp_path / "join", replace=True)
+    assert joined.is_file()
+    frame = tmp_path / "open.png"
+    extract = subprocess.run(
+        ["ffmpeg", "-y", "-ss", "1.2", "-i", str(joined), "-frames:v", "1", str(frame)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert extract.returncode == 0 and frame.is_file()
+    image = Image.open(frame).convert("RGB")
+    px = image.load()
+    width, height = image.size
+    samples = [px[x, y] for y in range(height) for x in range(width)]
+    mean = tuple(sum(channel) / len(samples) for channel in zip(*samples))
+    assert mean[2] > 80
+    assert mean[0] < 80

@@ -57,6 +57,7 @@ test("director remounts after in-place auth and ignores stale responses", () => 
   assert.match(js, /That would restart the plan/);
   assert.match(js, /forced_refresh/);
   assert.match(js, /res\.status === 401/);
-  assert.match(js, /action === "resume_or_export" \|\| action === "resume"/);
-  assert.doesNotMatch(js, /action === "resume" \|\| action === "poll_status"/);
+  assert.match(js, /action === "resume_or_export"/);
+  assert.match(js, /action === "resume" \|\| action === "poll_status"/);
+  assert.doesNotMatch(js, /action === "resume_or_export" \|\| action === "resume"/);
 });

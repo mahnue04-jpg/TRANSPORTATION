@@ -14,6 +14,7 @@ from typing import Any
 from app.core.nova.creative_studio.director_media import (
     DirectorMediaError,
     concat_videos,
+    repair_chapter_open_seams,
     sha256_file,
     write_srt,
 )
@@ -220,7 +221,8 @@ def render_or_resume_longform(
             return {"ok": True, "resumed": True, "manifest": manifest, "output": joined_row}
         joined_path = work / "longform-joined-resume.mp4"
     parts = [Path(row["path"]) for row in chapters_out]
-    joined = concat_videos(parts, joined_path, work=work / "join", replace=True)
+    joiner = repair_chapter_open_seams if len(parts) > 1 else concat_videos
+    joined = joiner(parts, joined_path, work=work / "join", replace=True)
     duration = float(joined.get("duration_seconds") or 0.0)
     if abs(duration - float(total_seconds)) > 2.0:
         raise DirectorMediaError(

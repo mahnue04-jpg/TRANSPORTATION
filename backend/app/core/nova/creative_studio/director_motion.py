@@ -11,6 +11,7 @@ from __future__ import annotations
 import array
 import math
 import os
+import re
 import shutil
 import subprocess
 import wave
@@ -495,7 +496,7 @@ def draw_motion_frame(
         )
         name = str(character.get("name") or f"Cast {index + 1}")[:16]
         draw.text((cx - scale, cy + int(scale * 0.55)), name, fill=(250, 248, 242), font=_font(max(12, height // 32)))
-    if "lamp" in title.lower():
+    if re.search(r"\blamp\b", title, flags=re.IGNORECASE):
         _draw_lamp(draw, width=width, ground_y=ground_y, t=t, pan=pan, cam_y=cam_y)
     margin = max(14, width // 36)
     usable = max(40, width - margin * 2 - 4)
