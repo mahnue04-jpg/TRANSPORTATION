@@ -468,6 +468,213 @@ def test_cancel_during_full_length_export_does_not_mark_delivered(monkeypatch):
     assert final["stage"] != "delivered"
 
 
+def _movie_ready_for_export(director: CreativeDirector) -> str:
+    presented = director.create_session(
+        "owner-a",
+        prompt="The Lantern Cartographers",
+        category="movie",
+        mode="guided",
+    )
+    director.apply_action("owner-a", presented["id"], "update_plan", {"category": "movie", "title": "The Lantern Cartographers"})
+    director.apply_action("owner-a", presented["id"], "create_project", {"title": "The Lantern Cartographers"})
+    director.apply_action(
+        "owner-a",
+        presented["id"],
+        "acknowledge_rights",
+        {"original_or_cleared": True, "consent_acknowledged": True},
+    )
+    raw = director.store.get("owner-a", presented["id"])
+    assert raw is not None
+    raw["artifacts"] = [{"name": "preview.mp4", "kind": "video", "path": "preview.mp4"}]
+    raw["stage"] = "review_revise"
+    raw["next_action"] = "export_deliverable"
+    director.store.save(raw)
+    return presented["id"]
+
+
+def _approve_export(director: CreativeDirector, session_id: str) -> str:
+    current = director.get_session("owner-a", session_id)
+    approval = director.approve(
+        "owner-a",
+        session_id,
+        action="export_deliverable",
+        plan_version=current["plan_version"],
+        effect="private_download",
+    )
+    return approval["approval"]["id"]
+
+
+def test_full_length_export_refuses_lift_release_stop(monkeypatch):
+    calls: list[dict] = []
+
+    def fake_render(session, root, **kwargs):
+        calls.append(kwargs)
+        return {"ok": True, "artifacts": [], "rendered_seconds": 1}
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.director_acceptance.render_category_preview",
+        fake_render,
+    )
+    director = CreativeDirector()
+    session_id = _movie_ready_for_export(director)
+    with pytest.raises(DirectorError) as exc:
+        director.apply_action(
+            "owner-a",
+            session_id,
+            "export_deliverable",
+            {"full_length": True, "lift_release_stop": True},
+            approval_id=_approve_export(director, session_id),
+        )
+    assert exc.value.code == "RELEASE_STOP"
+    assert calls == []
+
+
+def test_non_movie_full_length_flag_uses_private_download():
+    director = CreativeDirector()
+    presented = director.create_session(
+        "owner-a",
+        prompt="Northwind Kettle",
+        category="business_commercial",
+        mode="guided",
+    )
+    director.apply_action(
+        "owner-a",
+        presented["id"],
+        "update_plan",
+        {"category": "business_commercial", "title": "Northwind Kettle"},
+    )
+    director.apply_action("owner-a", presented["id"], "create_project", {"title": "Northwind Kettle"})
+    director.apply_action(
+        "owner-a",
+        presented["id"],
+        "acknowledge_rights",
+        {"original_or_cleared": True, "consent_acknowledged": True},
+    )
+    raw = director.store.get("owner-a", presented["id"])
+    assert raw is not None
+    raw["artifacts"] = [{"name": "commercial.mp4", "kind": "video", "path": "commercial.mp4"}]
+    raw["stage"] = "review_revise"
+    director.store.save(raw)
+    exported = director.apply_action(
+        "owner-a",
+        presented["id"],
+        "export_deliverable",
+        {"full_length": True},
+        approval_id=_approve_export(director, presented["id"]),
+    )
+    assert exported["stage"] == "delivered"
+    assert exported["action_result"].get("full_length") is not True
+
+
+def test_import_during_full_length_export_leaves_review(monkeypatch, tmp_path):
+    import threading
+
+    from app.core.nova.creative_studio.director_library import write_fictional_product_still
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_render(session, root, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return {
+            "ok": True,
+            "artifacts": [{"name": "movie-full.mp4", "kind": "video", "path": "movie-full.mp4"}],
+            "rendered_seconds": kwargs.get("longform_seconds"),
+        }
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.director_acceptance.render_category_preview",
+        fake_render,
+    )
+    director = CreativeDirector()
+    session_id = _movie_ready_for_export(director)
+    still = tmp_path / "lamp.png"
+    write_fictional_product_still(still, kind="lamp", title="Harbor Lamp Co")
+    errors: list[BaseException] = []
+
+    def run_export() -> None:
+        try:
+            director.apply_action(
+                "owner-a",
+                session_id,
+                "export_deliverable",
+                {"full_length": True},
+                approval_id=_approve_export(director, session_id),
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    worker = threading.Thread(target=run_export)
+    worker.start()
+    assert started.wait(5)
+    imported = director.ingest_library(
+        "owner-a",
+        session_id,
+        data=still.read_bytes(),
+        filename="harbor-lamp.png",
+        role="product",
+        authorized=True,
+    )
+    assert imported["stage"] != "rendering"
+    release.set()
+    worker.join(10)
+    assert errors == []
+    final = director.get_session("owner-a", session_id)
+    assert final["stage"] != "rendering"
+    assert final["status"] != "delivered"
+    assert final["stage"] != "delivered"
+
+
+def test_pause_during_full_length_export_does_not_mark_delivered(monkeypatch):
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_render(session, root, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return {
+            "ok": True,
+            "artifacts": [{"name": "movie-full.mp4", "kind": "video", "path": "movie-full.mp4"}],
+            "rendered_seconds": kwargs.get("longform_seconds"),
+        }
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.director_acceptance.render_category_preview",
+        fake_render,
+    )
+    director = CreativeDirector()
+    session_id = _movie_ready_for_export(director)
+    errors: list[BaseException] = []
+
+    def run_export() -> None:
+        try:
+            director.apply_action(
+                "owner-a",
+                session_id,
+                "export_deliverable",
+                {"full_length": True},
+                approval_id=_approve_export(director, session_id),
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    worker = threading.Thread(target=run_export)
+    worker.start()
+    assert started.wait(5)
+    paused = director.apply_action("owner-a", session_id, "pause", {})
+    assert paused["status"] == "paused"
+    assert paused["stage"] != "delivered"
+    release.set()
+    worker.join(10)
+    assert errors == []
+    final = director.get_session("owner-a", session_id)
+    assert final["status"] == "paused"
+    assert final["stage"] != "delivered"
+
+
 def test_second_image_preview_replaces_isolated_output(tmp_path):
     root = tmp_path / "accept"
     session = _session("owner-a", "image_production", "Willow stills")

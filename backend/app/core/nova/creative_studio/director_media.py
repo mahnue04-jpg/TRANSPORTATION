@@ -545,8 +545,9 @@ def ensure_pcm_wav(source: Path, output: Path, *, sample_rate: int = 24000) -> P
         raise DirectorMediaError("AUDIO_REQUIRED", "Original score WAV is required.")
     if source.suffix.lower() == ".wav":
         try:
-            with wave.open(str(source), "rb"):
-                return source
+            with wave.open(str(source), "rb") as handle:
+                if handle.getsampwidth() == 2 and handle.getnframes() > 0:
+                    return source
         except wave.Error:
             pass
     output.parent.mkdir(parents=True, exist_ok=True)

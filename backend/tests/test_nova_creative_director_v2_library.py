@@ -496,3 +496,22 @@ def test_ensure_pcm_wav_decodes_mp3(tmp_path: Path):
     decoded = ensure_pcm_wav(mp3, tmp_path / "decoded.wav")
     assert decoded.suffix == ".wav"
     assert wav_duration_seconds(decoded) > 0.2
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required to convert non-PCM WAV")
+def test_ensure_pcm_wav_converts_32bit_wav(tmp_path: Path):
+    import wave
+
+    from app.core.nova.creative_studio.director_media import ensure_pcm_wav
+
+    wide = tmp_path / "wide.wav"
+    with wave.open(str(wide), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(4)
+        handle.setframerate(24000)
+        handle.writeframes(b"\x00\x00\x00\x40" * 4800)
+    decoded = ensure_pcm_wav(wide, tmp_path / "pcm.wav")
+    assert decoded != wide
+    with wave.open(str(decoded), "rb") as handle:
+        assert handle.getsampwidth() == 2
+        assert handle.getnframes() > 0

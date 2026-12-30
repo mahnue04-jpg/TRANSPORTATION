@@ -1185,7 +1185,7 @@ def assemble_talking_clip(
         beats = None
         if skip_speech and imported_audio is not None and imported_audio.is_file():
             beats = local_beat_times(
-                imported_audio if imported_audio.suffix.lower() == ".wav" else audio,
+                audio,
                 seconds,
                 max_cuts=min(24, max(8, int(seconds // 3) or 8)),
             )

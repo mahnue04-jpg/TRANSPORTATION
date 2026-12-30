@@ -86,3 +86,49 @@ def test_draw_motion_frame_caps_visible_cast():
         mouth=0.4,
     )
     assert social.size == (540, 960)
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required")
+def test_music_video_beats_measure_fitted_pcm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import wave
+
+    from app.core.nova.creative_studio.director_library import write_fictional_product_still
+    from app.core.nova.creative_studio.director_motion import local_beat_times
+
+    still = tmp_path / "platform.png"
+    write_fictional_product_still(still, kind="lamp", title="Copper Rail Trio")
+    imported = tmp_path / "score-32.wav"
+    with wave.open(str(imported), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(4)
+        handle.setframerate(24000)
+        handle.writeframes(b"\x00\x00\x00\x40" * 48000)
+    measured: list[Path] = []
+    original = local_beat_times
+
+    def capture(wav, seconds, **kwargs):
+        measured.append(Path(wav))
+        return original(wav, seconds, **kwargs)
+
+    monkeypatch.setattr("app.core.nova.creative_studio.director_motion.local_beat_times", capture)
+    output = tmp_path / "music.mp4"
+    encoded = assemble_talking_clip(
+        work=tmp_path / "encode",
+        output=output,
+        seconds=2.0,
+        width=320,
+        height=180,
+        palette=((24, 48, 72), (196, 140, 64)),
+        title="Copper Rail Trio",
+        characters=[],
+        captions=[(0.0, 2.0, "Last platform waltz")],
+        dialogue=[],
+        skip_speech=True,
+        imported_still=still,
+        imported_audio=imported,
+        fps=8,
+    )
+    assert measured
+    with wave.open(str(measured[0]), "rb") as handle:
+        assert handle.getsampwidth() == 2
+    assert encoded.get("beat_cuts") is True

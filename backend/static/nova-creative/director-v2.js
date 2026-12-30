@@ -14,6 +14,7 @@
   var objectUrls = [];
   var inFlightCount = 0;
   var speechBound = false;
+  var pendingFullLength = false;
   var META_ACTIONS = { retry: true, back: true, cancel: true, pause: true };
 
   function $(id) { return document.getElementById(id); }
@@ -102,6 +103,7 @@
     renderArtifacts([]);
     var missing = $("director-v2-missing");
     if (missing) missing.textContent = "";
+    pendingFullLength = false;
     var input = $("director-v2-input");
     if (input) input.value = "";
     var nextBtn = $("director-v2-next");
@@ -520,6 +522,16 @@
   }
   async function runAction(action, payload) {
     var generation = requestGeneration;
+    payload = payload || {};
+    if (
+      action === "export_deliverable" &&
+      pendingFullLength &&
+      lastState &&
+      lastState.category === "movie" &&
+      payload.full_length !== true
+    ) {
+      payload = Object.assign({}, payload, { full_length: true });
+    }
     await ensureSession(generation);
     if (!isCurrent(generation) || !sessionId) return;
     lastSafeAction = action;
@@ -544,6 +556,9 @@
     });
     if (presented && presented.__stale) return;
     applyState(presented);
+    if (action === "export_deliverable" && payload.full_length === true) {
+      pendingFullLength = false;
+    }
     if (
       presented &&
       presented.stage === "rendering" &&
@@ -677,9 +692,10 @@
       var movieInput = $("director-v2-input");
       var movieAsk = (movieInput && movieInput.value || "").trim().toLowerCase();
       if (movieAsk === "production" || movieAsk === "full_length") {
-        payload.full_length = true;
+        pendingFullLength = true;
         if (movieInput) movieInput.value = "";
       }
+      if (pendingFullLength) payload.full_length = true;
     }
     if (action === "revise_scene") {
       var draft = ($("director-v2-input") && $("director-v2-input").value || "").trim();

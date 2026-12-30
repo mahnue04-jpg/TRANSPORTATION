@@ -843,13 +843,16 @@ class CreativeDirector:
                 request_id=request_id,
             )
         if name == "export_deliverable" and (payload or {}).get("full_length") is True:
-            return self._apply_full_length_export(
-                owner_id,
-                session_id,
-                payload or {},
-                approval_id=approval_id,
-                request_id=request_id,
-            )
+            with _session_lock(owner_id, session_id):
+                is_movie = self._session_or_404(owner_id, session_id).get("category") == "movie"
+            if is_movie:
+                return self._apply_full_length_export(
+                    owner_id,
+                    session_id,
+                    payload or {},
+                    approval_id=approval_id,
+                    request_id=request_id,
+                )
         with _session_lock(owner_id, session_id):
             session = self._session_or_404(owner_id, session_id)
             if name in PAID_OR_EXTERNAL_ACTIONS:
@@ -1033,6 +1036,7 @@ class CreativeDirector:
             row = ingest_bytes(session, data=data, filename=filename, role=role, authorized=authorized)
             if session.get("stage") == "rendering":
                 session["preview_epoch"] = int(session.get("preview_epoch") or 0) + 1
+                self._release_stale_render(session)
             session["quality_class"] = imported_quality_class(session)
             self._refresh_media_gate(session)
             session["stage_board"] = _stage_board(session["stage"])
@@ -1127,6 +1131,7 @@ class CreativeDirector:
         session["quality_class"] = imported_quality_class(session)
         if session.get("stage") == "rendering":
             session["preview_epoch"] = int(session.get("preview_epoch") or 0) + 1
+            self._release_stale_render(session)
         self._refresh_media_gate(session)
         return {
             "ok": True,
@@ -1799,6 +1804,18 @@ class CreativeDirector:
         session["stage_board"] = _stage_board(session["stage"])
         return True
 
+    def _release_stale_render(self, session: dict[str, Any]) -> None:
+        """Leave rendering/in_progress when an in-flight encode must not commit."""
+        if session.get("stage") != "rendering" or session.get("status") != "in_progress":
+            return
+        has_file = any(
+            row.get("path") or row.get("name") or row.get("filename") for row in session.get("artifacts") or []
+        )
+        session["status"] = "in_progress" if has_file else "active"
+        session["stage"] = "review_revise" if has_file else "approved_render"
+        session["next_action"] = "resume_or_export" if has_file else "start_local_preview"
+        session["stage_board"] = _stage_board(session["stage"])
+
     def _start_local_preview(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
         from app.core.nova.creative_studio.director_acceptance import movie_preview_seconds, render_category_preview
 
@@ -1865,6 +1882,12 @@ class CreativeDirector:
         req = str(request_id or payload.get("request_id") or "").strip() or new_id("req")
         with _session_lock(owner_id, session_id):
             session = self._session_or_404(owner_id, session_id)
+            if RELEASE_STOP_ACTIVE and payload.get("lift_release_stop") is True:
+                raise DirectorError(
+                    "RELEASE_STOP",
+                    "Release STOP stays active. Local illustrated preview only.",
+                    http_status=409,
+                )
             if session.get("category") != "movie":
                 raise DirectorError("NOT_READY", "Full-length export is only for a movie session.")
             spec = ACTION_REGISTRY.get("export_deliverable")
@@ -1942,10 +1965,19 @@ class CreativeDirector:
         with _session_lock(owner_id, session_id):
             session = self._session_or_404(owner_id, session_id)
             cancelled = self._mark_preview_cancelled(session, owner_id, session_id)
-            if cancelled or not self._preview_is_current(session, working):
+            stale = not self._preview_is_current(session, working)
+            paused = session.get("status") == "paused"
+            left_render = session.get("stage") != "rendering"
+            if cancelled or stale or paused or left_render:
+                if cancelled:
+                    message = "Cancelled. Accepted files were kept."
+                elif paused:
+                    message = "Paused. Accepted files were kept."
+                else:
+                    message = "Production export finished. Your later edits were kept."
                 result = {
                     "ok": True,
-                    "message": "Cancelled. Accepted files were kept.",
+                    "message": message,
                     "artifacts": session.get("artifacts") or [],
                     "publishing": False,
                     "full_length": False,
