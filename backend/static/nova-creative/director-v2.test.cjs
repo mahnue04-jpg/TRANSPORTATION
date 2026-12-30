@@ -76,6 +76,9 @@ test("director remounts after in-place auth and ignores stale responses", () => 
   assert.match(js, /if \(pendingFullLength\) return runAction\("export_deliverable", movieFullLengthPayload\(\)\)/);
   assert.match(js, /pendingFullLength \|\| \(state && \(state\.status === "failed"/);
   assert.match(js, /state\.pending_full_length/);
+  assert.match(js, /pendingFullLength = !!\(state\.category === "movie" && state\.pending_full_length\)/);
+  assert.match(js, /director-v2-back"\)\) \$\("director-v2-back"\)\.addEventListener/);
+  assert.match(js, /bumpGeneration\(\);\n      inFlightCount = 0;\n      withStatus\(function \(\) \{ return runAction\("back"/);
   assert.match(js, /action !== "export_deliverable"\) pendingFullLength = false/);
   assert.match(js, /action === "cancel" \|\| action === "pause" \|\| action === "back" \|\| action === "start_local_preview"/);
   assert.match(js, /return runAction\("export_deliverable", \{\}\)/);

@@ -505,6 +505,32 @@ def _approve_export(director: CreativeDirector, session_id: str) -> str:
     return approval["approval"]["id"]
 
 
+def test_cancelled_session_does_not_rearm_full_length(monkeypatch):
+    calls: list[dict] = []
+
+    def fake_render(session, root, **kwargs):
+        calls.append(kwargs)
+        return {"ok": True, "artifacts": [], "rendered_seconds": 1}
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.director_acceptance.render_category_preview",
+        fake_render,
+    )
+    director = CreativeDirector()
+    session_id = _movie_ready_for_export(director)
+    director.apply_action("owner-a", session_id, "cancel", {})
+    presented = director.apply_action(
+        "owner-a",
+        session_id,
+        "export_deliverable",
+        {"full_length": True},
+        approval_id=_approve_export(director, session_id),
+    )
+    assert calls == []
+    assert presented.get("status") == "cancelled"
+    assert presented.get("pending_full_length") is not True
+
+
 def test_failed_full_length_export_stays_reviewable_for_retry(monkeypatch):
     def fail_render(session, root, **kwargs):
         raise RuntimeError("encode failed")

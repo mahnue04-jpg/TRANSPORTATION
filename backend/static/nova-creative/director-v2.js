@@ -413,8 +413,8 @@
       sessionId = state.id;
       try { localStorage.setItem(SESSION_KEY, sessionId); } catch (err) {}
     }
-    if (state && state.category === "movie" && state.pending_full_length) {
-      pendingFullLength = true;
+    if (state && Object.prototype.hasOwnProperty.call(state, "pending_full_length")) {
+      pendingFullLength = !!(state.category === "movie" && state.pending_full_length);
     }
     renderGuidance(state);
     renderStages((state && state.stage_board) || []);
@@ -801,6 +801,8 @@
       withStatus(continueFromState);
     });
     if ($("director-v2-back")) $("director-v2-back").addEventListener("click", function () {
+      bumpGeneration();
+      inFlightCount = 0;
       withStatus(function () { return runAction("back", {}); });
     });
     if ($("director-v2-retry")) $("director-v2-retry").addEventListener("click", function () {
