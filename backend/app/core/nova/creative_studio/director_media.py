@@ -24,6 +24,7 @@ from app.core.nova.creative_studio.soundtrack import SoundtrackError, write_orig
 
 FONT_PATH = Path(__file__).resolve().parent / "fonts" / "DejaVuSans.ttf"
 MAX_SCORE_SECONDS = 120.0
+SEAM_REPAIR_VERSION = 1
 
 
 class DirectorMediaError(RuntimeError):
@@ -417,6 +418,31 @@ def _keyframe_times(path: Path) -> list[float]:
     return times
 
 
+def _stream_fps(path: Path) -> int:
+    """Read the part's own frame rate. Never assume 8 fps for short movie chapters."""
+    try:
+        video = (probe_media(path).get("video") or {}) if path.is_file() else {}
+    except DirectorMediaError:
+        video = {}
+    raw = str(video.get("avg_frame_rate") or "").strip()
+    fps = 0.0
+    if "/" in raw:
+        num, den = raw.split("/", 1)
+        try:
+            denom = float(den)
+            fps = float(num) / denom if denom else 0.0
+        except ValueError:
+            fps = 0.0
+    elif raw:
+        try:
+            fps = float(raw)
+        except ValueError:
+            fps = 0.0
+    if not math.isfinite(fps) or fps < 1:
+        return 8
+    return max(6, min(12, int(round(fps))))
+
+
 def repair_chapter_open_seams(parts: list[Path], output: Path, *, work: Path, replace: bool = False) -> dict[str, Any]:
     """Replace a later chapter's opening full-black frame with a hold of the next live frame.
 
@@ -428,11 +454,12 @@ def repair_chapter_open_seams(parts: list[Path], output: Path, *, work: Path, re
     ffmpeg = _ffmpeg()
     work.mkdir(parents=True, exist_ok=True)
     repaired: list[Path] = []
-    frame_dur = 0.125
     for index, part in enumerate(parts):
         if index == 0:
             repaired.append(part)
             continue
+        fps = _stream_fps(part)
+        frame_dur = 1.0 / float(fps)
         keys = _keyframe_times(part)
         gop_end = keys[1] if len(keys) > 1 else 1.0
         if gop_end <= frame_dur:
@@ -456,7 +483,7 @@ def repair_chapter_open_seams(parts: list[Path], output: Path, *, work: Path, re
                 "-t",
                 f"{gop_end:.3f}",
                 "-r",
-                "8",
+                str(fps),
                 "-c:v",
                 "libx264",
                 "-preset",
@@ -466,9 +493,9 @@ def repair_chapter_open_seams(parts: list[Path], output: Path, *, work: Path, re
                 "-pix_fmt",
                 "yuv420p",
                 "-g",
-                "8",
+                str(fps),
                 "-keyint_min",
-                "8",
+                str(fps),
                 "-video_track_timescale",
                 "16384",
                 "-c:a",

@@ -584,6 +584,9 @@
     if (action === "resume_or_export") {
       var existing = ((lastState && lastState.artifacts) || []).find(function (row) { return row && row.name; });
       if (existing) return downloadArtifact(existing);
+      if ((lastState && lastState.stage) === "approved_render") {
+        return runAction("start_local_preview", {});
+      }
       return runAction("export_deliverable", {});
     }
     if (action === "resume" || action === "poll_status") {

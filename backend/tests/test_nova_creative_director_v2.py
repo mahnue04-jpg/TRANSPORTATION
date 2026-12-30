@@ -643,6 +643,8 @@ def test_cancel_during_preview_keeps_cancelled_status(monkeypatch):
     assert started.wait(5)
     cancelled = director.apply_action("owner-a", session["id"], "cancel", {})
     assert cancelled["status"] == "cancelled"
+    assert cancelled["stage"] == "approved_render"
+    assert cancelled["next_action"] == "start_local_preview"
     release.set()
     worker.join(10)
     assert errors == []
@@ -1022,20 +1024,21 @@ def test_pause_away_from_preview_keeps_stage_next_action():
         {"title": "Harbor Lamp Co evening", "category": "social_media_video"},
     )
     director.apply_action("owner-a", session["id"], "create_project", {"title": "Harbor Lamp Co evening"})
+    after_project = director.get_session("owner-a", session["id"])
+    expected = after_project["next_action"]
     stored = director.store.get("owner-a", session["id"])
     stored.setdefault("artifacts", []).append({"name": "leftover.mp4", "kind": "video", "path": "leftover.mp4"})
     director.store.save(stored)
     paused = director.apply_action("owner-a", session["id"], "pause", {})
     assert paused["status"] == "paused"
     assert paused["stage"] != "rendering"
-    assert paused["next_action"] != "start_local_preview"
+    assert paused["next_action"] == expected
     assert paused["next_action"] != "resume_or_export"
-    assert paused["next_action"] == paused["guidance"]["next_action"] or paused["next_action"] in {
-        "generate_script",
-        "acknowledge_rights",
-        "validate_missing",
-        "create_project",
-    }
+    director.apply_action("owner-a", session["id"], "generate_script", {})
+    after_script = director.get_session("owner-a", session["id"])
+    assert after_script["next_action"] == "generate_storyboard"
+    paused_again = director.apply_action("owner-a", session["id"], "pause", {})
+    assert paused_again["next_action"] == "generate_storyboard"
 
 
 def test_failed_preview_leaves_rendering_and_allows_retry_path(monkeypatch):

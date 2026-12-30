@@ -13,6 +13,7 @@ from typing import Any
 
 from app.core.nova.creative_studio.director_media import (
     DirectorMediaError,
+    SEAM_REPAIR_VERSION,
     concat_videos,
     repair_chapter_open_seams,
     sha256_file,
@@ -217,7 +218,8 @@ def render_or_resume_longform(
         joined_file = Path(joined_row["path"])
         joined_duration = float(joined_row.get("duration_seconds") or 0)
         checksum_ok = joined_row.get("sha256") == sha256_file(joined_file)
-        if checksum_ok and abs(joined_duration - float(total_seconds)) <= 2.0:
+        repaired = int(joined_row.get("seam_repair") or 0) == SEAM_REPAIR_VERSION
+        if checksum_ok and repaired and abs(joined_duration - float(total_seconds)) <= 2.0:
             return {"ok": True, "resumed": True, "manifest": manifest, "output": joined_row}
         joined_path = work / "longform-joined-resume.mp4"
     parts = [Path(row["path"]) for row in chapters_out]
@@ -238,6 +240,7 @@ def render_or_resume_longform(
         "duration_seconds": duration,
         "probe": joined,
         "plan_key": plan_key,
+        "seam_repair": SEAM_REPAIR_VERSION,
         "render_mode": "segmented_puppet_keyframe_chapters",
         "genuine_photoreal_motion": False,
         "lip_sync": False,

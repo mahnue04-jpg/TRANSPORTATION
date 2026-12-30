@@ -1018,13 +1018,15 @@ class CreativeDirector:
             return self._export_deliverable(session)
         if action == "cancel":
             session["status"] = "cancelled"
-            session["next_action"] = "resume_or_export"
             if session.get("stage") == "rendering":
                 has_file = any(
                     row.get("path") or row.get("name") or row.get("filename")
                     for row in session.get("artifacts") or []
                 )
                 session["stage"] = "review_revise" if has_file else "approved_render"
+                session["next_action"] = "resume_or_export" if has_file else "start_local_preview"
+            else:
+                session["next_action"] = "resume_or_export"
             session["stage_board"] = _stage_board(session["stage"])
             return {"ok": True, "message": "Cancelled. Accepted files were kept."}
         if action == "pause":
@@ -1036,8 +1038,6 @@ class CreativeDirector:
                 )
                 session["stage"] = "review_revise" if has_file else "approved_render"
                 session["next_action"] = "resume_or_export" if has_file else "start_local_preview"
-            else:
-                session["next_action"] = STAGE_NEXT_ACTION.get(session.get("stage") or "idea", "resume")
             session["stage_board"] = _stage_board(session["stage"])
             return {"ok": True, "message": "Paused. Refresh or sign in again to resume this project."}
         if action == "back":
@@ -1510,12 +1510,12 @@ class CreativeDirector:
         if not (_cancel_flag(owner_id, session_id).is_set() or session.get("status") == "cancelled"):
             return False
         session["status"] = "cancelled"
-        session["next_action"] = "resume_or_export"
+        has_file = any(
+            row.get("path") or row.get("name") or row.get("filename") for row in session.get("artifacts") or []
+        )
         if session.get("stage") == "rendering":
-            has_file = any(
-                row.get("path") or row.get("name") or row.get("filename") for row in session.get("artifacts") or []
-            )
             session["stage"] = "review_revise" if has_file else "approved_render"
+        session["next_action"] = "resume_or_export" if has_file else "start_local_preview"
         session["stage_board"] = _stage_board(session["stage"])
         return True
 
@@ -1541,7 +1541,11 @@ class CreativeDirector:
         cancelled = bool(owner_id and session_id and _cancel_flag(owner_id, session_id).is_set())
         if cancelled or session.get("status") == "cancelled":
             session["status"] = "cancelled"
-            session["next_action"] = "resume_or_export"
+            has_file = any(
+                row.get("path") or row.get("name") or row.get("filename")
+                for row in session.get("artifacts") or []
+            )
+            session["next_action"] = "resume_or_export" if has_file else "start_local_preview"
             return {
                 "ok": True,
                 "message": "Cancelled. Accepted files were kept.",
