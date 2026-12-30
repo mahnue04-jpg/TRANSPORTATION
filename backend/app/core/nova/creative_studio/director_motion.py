@@ -1183,9 +1183,9 @@ def assemble_talking_clip(
         return encoded
     if imported_still is not None and imported_still.is_file():
         beats = None
-        if audio is not None and Path(audio).is_file():
+        if skip_speech and imported_audio is not None and imported_audio.is_file():
             beats = local_beat_times(
-                audio,
+                imported_audio if imported_audio.suffix.lower() == ".wav" else audio,
                 seconds,
                 max_cuts=min(24, max(8, int(seconds // 3) or 8)),
             )
@@ -1217,7 +1217,7 @@ def assemble_talking_clip(
         encoded["dialogue_lines"] = list(dialogue)
         encoded["genuine_photoreal_motion"] = False
         encoded["lip_sync"] = False
-        encoded["mouth_cues"] = "timed_caption_windows_and_oscillation"
+        encoded["mouth_cues"] = encoded.get("mouth_cues") or "timed_caption_windows_and_oscillation"
         return encoded
     encoded = encode_motion_video(
         output=output,

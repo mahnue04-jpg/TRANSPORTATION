@@ -842,6 +842,14 @@ class CreativeDirector:
                 approval_id=approval_id,
                 request_id=request_id,
             )
+        if name == "export_deliverable" and (payload or {}).get("full_length") is True:
+            return self._apply_full_length_export(
+                owner_id,
+                session_id,
+                payload or {},
+                approval_id=approval_id,
+                request_id=request_id,
+            )
         with _session_lock(owner_id, session_id):
             session = self._session_or_404(owner_id, session_id)
             if name in PAID_OR_EXTERNAL_ACTIONS:
@@ -1840,36 +1848,145 @@ class CreativeDirector:
         session["status"] = "in_progress"
         return result
 
-    def _export_deliverable(self, session: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        payload = payload or {}
-        if session.get("category") == "movie" and payload.get("full_length") is True:
-            from app.core.nova.creative_studio.director_acceptance import movie_production_seconds, render_category_preview
+    def _apply_full_length_export(
+        self,
+        owner_id: str,
+        session_id: str,
+        payload: dict[str, Any],
+        *,
+        approval_id: str | None,
+        request_id: str | None,
+    ) -> dict[str, Any]:
+        """Long movie encode without holding the session lock so cancel can land."""
+        from app.core.nova.creative_studio.director_acceptance import movie_production_seconds, render_category_preview
+        from app.core.nova.creative_studio.director_library import recommended_missing
+        from app.core.nova.creative_studio.director_media import DirectorMediaError
 
+        req = str(request_id or payload.get("request_id") or "").strip() or new_id("req")
+        with _session_lock(owner_id, session_id):
+            session = self._session_or_404(owner_id, session_id)
+            if session.get("category") != "movie":
+                raise DirectorError("NOT_READY", "Full-length export is only for a movie session.")
+            spec = ACTION_REGISTRY.get("export_deliverable")
+            if spec is None:
+                raise DirectorError("UNKNOWN_ACTION", "That Director action is not in the allowlist.")
+            if any(job.get("request_id") == req for job in session.get("jobs") or []):
+                return self.present(session)
+            if spec["requires_approval"]:
+                self._require_fresh_approval(session, approval_id, action="export_deliverable")
             rights = (session.get("plan") or {}).get("rights") or {}
             if rights.get("original_or_cleared") is not True:
                 raise DirectorError("RIGHTS_REQUIRED", "Confirm original or rights-cleared fixtures before production export.")
-            production = render_category_preview(
-                session,
-                isolated_media_root(),
-                longform_seconds=movie_production_seconds(session),
+            if not session.get("studio_project_id"):
+                raise DirectorError("NOT_READY", "Create the private Studio project before a production export.")
+            if not any(row.get("path") or row.get("name") for row in session.get("artifacts") or []):
+                raise DirectorError("NOT_READY", "Finish a local movie preview before a full-length export.")
+            if str(session.get("stage") or "") not in {"review_revise", "delivered", "rendering"}:
+                raise DirectorError("NOT_READY", "Review the local preview before a full-length export.")
+            recommended = recommended_missing(session)
+            if session.get("mode") == "professional" and recommended:
+                raise DirectorError(
+                    "MEDIA_REQUIRED",
+                    "Professional production export needs an imported original still, footage, or authorized audio: "
+                    + "; ".join(recommended),
+                    http_status=409,
+                )
+            if session.get("stage") == "rendering" and session.get("status") == "in_progress":
+                return self.present(session)
+            session["preview_epoch"] = int(session.get("preview_epoch") or 0) + 1
+            session["stage"] = "rendering"
+            session["status"] = "in_progress"
+            session["stage_board"] = _stage_board("rendering")
+            session["updated_at"] = _now()
+            self.store.save(session)
+            _cancel_flag(owner_id, session_id).clear()
+            working = deepcopy(session)
+            kwargs = {"longform_seconds": movie_production_seconds(session)}
+        try:
+            result = render_category_preview(working, isolated_media_root(), **kwargs)
+        except (ProtectedProjectError, DirectorMediaError, DirectorError) as exc:
+            with _session_lock(owner_id, session_id):
+                session = self._session_or_404(owner_id, session_id)
+                if self._preview_is_current(session, working) and session.get("status") == "in_progress":
+                    if not self._mark_preview_cancelled(session, owner_id, session_id):
+                        self._mark_preview_failed(session)
+                    self.store.save(session)
+                    self._audit(
+                        session,
+                        action="export_deliverable",
+                        result="error",
+                        error_code=getattr(exc, "code", type(exc).__name__),
+                        request_id=req,
+                    )
+            if isinstance(exc, DirectorError):
+                raise
+            if isinstance(exc, ProtectedProjectError):
+                raise DirectorError(exc.code, exc.message, http_status=403) from exc
+            raise DirectorError(
+                getattr(exc, "code", None) or "ACTION_FAILED",
+                getattr(exc, "message", None) or "Production export failed. Retry the safe step.",
+                http_status=409,
+            ) from exc
+        except Exception as exc:
+            with _session_lock(owner_id, session_id):
+                session = self._session_or_404(owner_id, session_id)
+                if self._preview_is_current(session, working) and session.get("status") == "in_progress":
+                    if not self._mark_preview_cancelled(session, owner_id, session_id):
+                        self._mark_preview_failed(session)
+                    self.store.save(session)
+                    self._audit(session, action="export_deliverable", result="error", error_code=type(exc).__name__, request_id=req)
+            raise DirectorError(
+                "ACTION_FAILED",
+                f"export_deliverable failed: {type(exc).__name__}. Retry the safe step or skip optional items.",
+            ) from exc
+        with _session_lock(owner_id, session_id):
+            session = self._session_or_404(owner_id, session_id)
+            cancelled = self._mark_preview_cancelled(session, owner_id, session_id)
+            if cancelled or not self._preview_is_current(session, working):
+                result = {
+                    "ok": True,
+                    "message": "Cancelled. Accepted files were kept.",
+                    "artifacts": session.get("artifacts") or [],
+                    "publishing": False,
+                    "full_length": False,
+                }
+            else:
+                _merge_file_artifacts(session, result.get("artifacts") or [])
+                quality = result.get("quality") or {}
+                session["quality_class"] = quality.get("quality_class") or session.get("quality_class")
+                session["stage"] = "delivered"
+                session["next_action"] = "download"
+                session["status"] = "delivered"
+                result = {
+                    "ok": True,
+                    "message": (
+                        "Private full-length movie export is ready. Preview stayed capped. Nothing was published. "
+                        "Illustrated chapters, not photoreal cinema."
+                    ),
+                    "artifacts": session.get("artifacts") or [],
+                    "publishing": False,
+                    "full_length": True,
+                    "rendered_seconds": result.get("rendered_seconds"),
+                }
+            session["updated_at"] = _now()
+            session["stage_board"] = _stage_board(session["stage"])
+            session.setdefault("jobs", []).append(
+                {
+                    "id": new_id("cjob"),
+                    "kind": "export_deliverable",
+                    "status": "GENERATED",
+                    "request_id": req,
+                    "message": result.get("message") or "",
+                    "updated_at": _now(),
+                }
             )
-            _merge_file_artifacts(session, production.get("artifacts") or [])
-            quality = production.get("quality") or {}
-            session["quality_class"] = quality.get("quality_class") or session.get("quality_class")
-            session["stage"] = "delivered"
-            session["next_action"] = "download"
-            session["status"] = "delivered"
-            return {
-                "ok": True,
-                "message": (
-                    "Private full-length movie export is ready. Preview stayed capped. Nothing was published. "
-                    "Illustrated chapters, not photoreal cinema."
-                ),
-                "artifacts": session.get("artifacts") or [],
-                "publishing": False,
-                "full_length": True,
-                "rendered_seconds": production.get("rendered_seconds"),
-            }
+            self.store.save(session)
+            self._audit(session, action="export_deliverable", result="ok", request_id=req, approval_id=approval_id)
+            presented = self.present(session)
+            presented["action_result"] = result
+            return presented
+
+    def _export_deliverable(self, session: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, Any]:
         artifacts = [row for row in session.get("artifacts") or [] if row.get("path")]
         if not artifacts:
             raise DirectorError("NOT_READY", "There is no local deliverable to export yet.")

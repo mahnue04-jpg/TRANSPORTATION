@@ -516,6 +516,7 @@
     });
     if (presented && presented.__stale) return;
     applyState(presented);
+    if ($("director-v2-input")) $("director-v2-input").value = "";
   }
   async function runAction(action, payload) {
     var generation = requestGeneration;
@@ -673,8 +674,12 @@
       return Promise.resolve();
     }
     if (action === "export_deliverable" && lastState && lastState.category === "movie") {
-      var movieAsk = ($("director-v2-input") && $("director-v2-input").value || "").trim().toLowerCase();
-      if (movieAsk === "production" || movieAsk === "full_length") payload.full_length = true;
+      var movieInput = $("director-v2-input");
+      var movieAsk = (movieInput && movieInput.value || "").trim().toLowerCase();
+      if (movieAsk === "production" || movieAsk === "full_length") {
+        payload.full_length = true;
+        if (movieInput) movieInput.value = "";
+      }
     }
     if (action === "revise_scene") {
       var draft = ($("director-v2-input") && $("director-v2-input").value || "").trim();

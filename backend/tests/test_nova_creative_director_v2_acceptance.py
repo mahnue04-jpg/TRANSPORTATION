@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app.core.nova.creative_studio.director import CreativeDirector
+from app.core.nova.creative_studio.director import CreativeDirector, DirectorError
 from app.core.nova.creative_studio.director_acceptance import (
     FIXTURES,
     _session_fixture,
@@ -339,6 +339,133 @@ def test_movie_full_length_export_is_opt_in(monkeypatch):
     )
     assert calls and calls[0].get("longform_seconds") == 1800
     assert production["action_result"].get("full_length") is True
+
+
+def test_movie_full_length_export_requires_preview_and_project():
+    director = CreativeDirector()
+    presented = director.create_session(
+        "owner-a",
+        prompt="The Lantern Cartographers",
+        category="movie",
+        mode="guided",
+    )
+    director.apply_action("owner-a", presented["id"], "update_plan", {"category": "movie", "title": "The Lantern Cartographers"})
+    director.apply_action(
+        "owner-a",
+        presented["id"],
+        "acknowledge_rights",
+        {"original_or_cleared": True, "consent_acknowledged": True},
+    )
+    current = director.get_session("owner-a", presented["id"])
+    approval = director.approve(
+        "owner-a",
+        presented["id"],
+        action="export_deliverable",
+        plan_version=current["plan_version"],
+        effect="private_download",
+    )
+    with pytest.raises(DirectorError) as missing_project:
+        director.apply_action(
+            "owner-a",
+            presented["id"],
+            "export_deliverable",
+            {"full_length": True},
+            approval_id=approval["approval"]["id"],
+        )
+    assert missing_project.value.code == "NOT_READY"
+    director.apply_action("owner-a", presented["id"], "create_project", {"title": "The Lantern Cartographers"})
+    current = director.get_session("owner-a", presented["id"])
+    approval = director.approve(
+        "owner-a",
+        presented["id"],
+        action="export_deliverable",
+        plan_version=current["plan_version"],
+        effect="private_download",
+    )
+    with pytest.raises(DirectorError) as missing_preview:
+        director.apply_action(
+            "owner-a",
+            presented["id"],
+            "export_deliverable",
+            {"full_length": True},
+            approval_id=approval["approval"]["id"],
+        )
+    assert missing_preview.value.code == "NOT_READY"
+
+
+def test_cancel_during_full_length_export_does_not_mark_delivered(monkeypatch):
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_render(session, root, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return {
+            "ok": True,
+            "artifacts": [{"name": "movie-full.mp4", "kind": "video", "path": "movie-full.mp4"}],
+            "rendered_seconds": kwargs.get("longform_seconds"),
+        }
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.director_acceptance.render_category_preview",
+        fake_render,
+    )
+    director = CreativeDirector()
+    presented = director.create_session(
+        "owner-a",
+        prompt="The Lantern Cartographers",
+        category="movie",
+        mode="guided",
+    )
+    director.apply_action("owner-a", presented["id"], "update_plan", {"category": "movie", "title": "The Lantern Cartographers"})
+    director.apply_action("owner-a", presented["id"], "create_project", {"title": "The Lantern Cartographers"})
+    director.apply_action(
+        "owner-a",
+        presented["id"],
+        "acknowledge_rights",
+        {"original_or_cleared": True, "consent_acknowledged": True},
+    )
+    raw = director.store.get("owner-a", presented["id"])
+    assert raw is not None
+    raw["artifacts"] = [{"name": "preview.mp4", "kind": "video", "path": "preview.mp4"}]
+    raw["stage"] = "review_revise"
+    raw["next_action"] = "export_deliverable"
+    director.store.save(raw)
+    current = director.get_session("owner-a", presented["id"])
+    approval = director.approve(
+        "owner-a",
+        presented["id"],
+        action="export_deliverable",
+        plan_version=current["plan_version"],
+        effect="private_download",
+    )
+    errors: list[BaseException] = []
+
+    def run_export() -> None:
+        try:
+            director.apply_action(
+                "owner-a",
+                presented["id"],
+                "export_deliverable",
+                {"full_length": True},
+                approval_id=approval["approval"]["id"],
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    worker = threading.Thread(target=run_export)
+    worker.start()
+    assert started.wait(5)
+    cancelled = director.apply_action("owner-a", presented["id"], "cancel", {})
+    assert cancelled["status"] == "cancelled"
+    release.set()
+    worker.join(10)
+    assert errors == []
+    final = director.get_session("owner-a", presented["id"])
+    assert final["status"] == "cancelled"
+    assert final["stage"] != "delivered"
 
 
 def test_second_image_preview_replaces_isolated_output(tmp_path):

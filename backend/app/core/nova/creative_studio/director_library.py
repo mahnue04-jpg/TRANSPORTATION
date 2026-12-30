@@ -532,10 +532,10 @@ def draw_imported_frame(
         if layout == 2:
             chip_x = width - 20 - (index + 1) * (chip.size[0] + 10)
         canvas.paste(chip, (chip_x, int(height * 0.54)))
-    if rig or characters:
+    if rig:
         from app.core.nova.creative_studio.director_motion import visible_cast
 
-        fallback_name = ((rig or {}).get("name") if isinstance(rig, dict) else None) or "Cast"
+        fallback_name = (rig.get("name") if isinstance(rig, dict) else None) or "Cast"
         cast, _extras = visible_cast(characters or [{"name": fallback_name, "color": (216, 140, 88)}])
         n = max(1, len(cast))
         ground_y = int(height * 0.70)

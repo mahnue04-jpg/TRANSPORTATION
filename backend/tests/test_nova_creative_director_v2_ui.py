@@ -109,6 +109,8 @@ def test_director_panel_is_present_but_hidden_by_default():
     assert "Edit this scene" in JS
     assert "full_length" in JS
     assert 'category === "movie"' in JS
+    assert 'movieInput.value = ""' in JS
+    assert '$("director-v2-input").value = ""' in JS
     assert "Type a scene heading" in JS
     assert "payload.dialogue = draft.slice" not in JS
 
