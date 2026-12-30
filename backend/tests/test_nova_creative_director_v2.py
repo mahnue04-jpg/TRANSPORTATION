@@ -736,6 +736,54 @@ def test_repreview_private_download_serves_the_later_cut(monkeypatch):
     assert public["download"].endswith("/A01-harbor-lamp-social.mp4")
 
 
+def test_cancelled_repreview_keeps_the_earlier_cut(monkeypatch):
+    import app.core.nova.creative_studio.director as director_mod
+    import app.core.nova.creative_studio.director_acceptance as acceptance
+    from app.core.nova.creative_studio.director_acceptance import _category_work
+
+    calls = {"n": 0}
+
+    def fake_render(session, root, **kwargs):
+        work = _category_work(root, session)
+        path = work / "A01-harbor-lamp-social.mp4"
+        idx = calls["n"]
+        calls["n"] += 1
+        path.write_bytes(f"cut-{idx}".encode())
+        if idx == 1:
+            director_mod._cancel_flag(str(session["owner_id"]), str(session["id"])).set()
+        return {
+            "ok": True,
+            "message": "preview",
+            "artifacts": [{"name": path.name, "kind": "video", "path": str(path)}],
+        }
+
+    monkeypatch.setattr(acceptance, "render_category_preview", fake_render)
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session, approved = _harbor_ready_for_preview(director)
+    first = director.apply_action(
+        "owner-a",
+        session["id"],
+        "start_local_preview",
+        {},
+        approval_id=approved["approval"]["id"],
+    )
+    assert first["stage"] == "review_revise"
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "start_local_preview",
+        {},
+        approval_id=approved["approval"]["id"],
+    )
+    final = director.get_session("owner-a", session["id"])
+    assert final["status"] == "cancelled"
+    named = [row.get("name") for row in final.get("artifacts") or [] if row.get("path")]
+    assert named.count("A01-harbor-lamp-social.mp4") == 1
+    path = director.artifact_file("owner-a", session["id"], "A01-harbor-lamp-social.mp4")
+    assert path.read_bytes() == b"cut-0"
+
+
 def test_second_preview_while_rendering_does_not_start_another_encode(monkeypatch):
     import threading
 

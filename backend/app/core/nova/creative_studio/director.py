@@ -1443,8 +1443,6 @@ class CreativeDirector:
                     "message": "Local preview finished. Your later edits were kept.",
                     "artifacts": session.get("artifacts") or [],
                 }
-            elif (_cancel_flag(owner_id, session_id).is_set() or session.get("status") == "cancelled") and artifacts:
-                _merge_file_artifacts(session, artifacts)
             if not stale:
                 cancelled = self._mark_preview_cancelled(session, owner_id, session_id)
             else:
@@ -1557,7 +1555,6 @@ class CreativeDirector:
         if session.get("category") == "movie":
             kwargs["longform_seconds"] = movie_preview_seconds()
         result = render_category_preview(session, isolated_media_root(), **kwargs)
-        _merge_file_artifacts(session, result.get("artifacts") or [])
         owner_id = str(session.get("owner_id") or "")
         session_id = str(session.get("id") or "")
         cancelled = bool(owner_id and session_id and _cancel_flag(owner_id, session_id).is_set())
@@ -1571,8 +1568,9 @@ class CreativeDirector:
             return {
                 "ok": True,
                 "message": "Cancelled. Accepted files were kept.",
-                "artifacts": result.get("artifacts") or [],
+                "artifacts": session.get("artifacts") or [],
             }
+        _merge_file_artifacts(session, result.get("artifacts") or [])
         session["stage"] = "review_revise"
         session["next_action"] = "export_deliverable"
         session["status"] = "in_progress"
