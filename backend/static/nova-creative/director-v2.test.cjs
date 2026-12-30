@@ -55,5 +55,6 @@ test("director remounts after in-place auth and ignores stale responses", () => 
   assert.match(js, /authFetch/);
   assert.match(js, /data-director-files/);
   assert.match(js, /That would restart the plan/);
+  assert.match(js, /forced_refresh/);
   assert.match(js, /res\.status === 401/);
 });

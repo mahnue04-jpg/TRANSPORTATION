@@ -1030,6 +1030,13 @@ class CreativeDirector:
         if action == "pause":
             session["status"] = "paused"
             session["next_action"] = "resume"
+            if session.get("stage") == "rendering":
+                has_file = any(
+                    row.get("path") or row.get("name") or row.get("filename")
+                    for row in session.get("artifacts") or []
+                )
+                session["stage"] = "review_revise" if has_file else "approved_render"
+            session["stage_board"] = _stage_board(session["stage"])
             return {"ok": True, "message": "Paused. Refresh or sign in again to resume this project."}
         if action == "back":
             current = session.get("stage") or "idea"
@@ -1359,6 +1366,7 @@ class CreativeDirector:
                 raise DirectorError("NOT_READY", "Create the private Studio project before a local preview.")
             if session.get("stage") == "rendering" and session.get("status") == "in_progress":
                 return self.present(session)
+            session["preview_epoch"] = int(session.get("preview_epoch") or 0) + 1
             session["stage"] = "rendering"
             session["status"] = "in_progress"
             session["stage_board"] = _stage_board("rendering")
@@ -1374,28 +1382,28 @@ class CreativeDirector:
         except ProtectedProjectError as exc:
             with _session_lock(owner_id, session_id):
                 session = self._session_or_404(owner_id, session_id)
-                if not self._mark_preview_cancelled(session, owner_id, session_id):
-                    session["status"] = "failed"
-                    session["stage_board"] = _stage_board(session["stage"], failed=session["stage"])
-                self.store.save(session)
-                self._audit(session, action="start_local_preview", result="error", error_code=exc.code, request_id=req)
+                if self._preview_is_current(session, working):
+                    if not self._mark_preview_cancelled(session, owner_id, session_id):
+                        self._mark_preview_failed(session)
+                    self.store.save(session)
+                    self._audit(session, action="start_local_preview", result="error", error_code=exc.code, request_id=req)
             raise DirectorError(exc.code, exc.message, http_status=403) from exc
         except DirectorError:
             raise
         except Exception as exc:
             with _session_lock(owner_id, session_id):
                 session = self._session_or_404(owner_id, session_id)
-                if not self._mark_preview_cancelled(session, owner_id, session_id):
-                    session["status"] = "failed"
-                    session["stage_board"] = _stage_board(session["stage"], failed=session["stage"])
-                self.store.save(session)
-                self._audit(
-                    session,
-                    action="start_local_preview",
-                    result="error",
-                    error_code=type(exc).__name__,
-                    request_id=req,
-                )
+                if self._preview_is_current(session, working):
+                    if not self._mark_preview_cancelled(session, owner_id, session_id):
+                        self._mark_preview_failed(session)
+                    self.store.save(session)
+                    self._audit(
+                        session,
+                        action="start_local_preview",
+                        result="error",
+                        error_code=type(exc).__name__,
+                        request_id=req,
+                    )
             raise DirectorError(
                 "ACTION_FAILED",
                 f"start_local_preview failed: {type(exc).__name__}. Retry the safe step or skip optional items.",
@@ -1404,16 +1412,43 @@ class CreativeDirector:
             session = self._session_or_404(owner_id, session_id)
             artifacts = result.get("artifacts") or []
             plan_changed = int(session.get("plan_version") or 0) != int(working.get("plan_version") or 0)
-            if (_cancel_flag(owner_id, session_id).is_set() or session.get("status") == "cancelled") and artifacts:
+            stale = not self._preview_is_current(session, working)
+            if stale:
+                result = {
+                    "ok": True,
+                    "message": "Local preview finished. Your later edits were kept.",
+                    "artifacts": session.get("artifacts") or [],
+                }
+            elif (_cancel_flag(owner_id, session_id).is_set() or session.get("status") == "cancelled") and artifacts:
                 session.setdefault("artifacts", []).extend(artifacts)
-            cancelled = self._mark_preview_cancelled(session, owner_id, session_id)
+            if not stale:
+                cancelled = self._mark_preview_cancelled(session, owner_id, session_id)
+            else:
+                cancelled = False
             if cancelled:
                 result = {
                     "ok": True,
                     "message": "Cancelled. Accepted files were kept.",
                     "artifacts": session.get("artifacts") or [],
                 }
-            elif plan_changed or session.get("status") == "paused" or session.get("stage") != "rendering":
+            elif stale:
+                pass
+            elif session.get("status") == "paused":
+                if artifacts:
+                    session.setdefault("artifacts", []).extend(artifacts)
+                if session.get("stage") == "rendering":
+                    has_file = any(
+                        row.get("path") or row.get("name") or row.get("filename")
+                        for row in session.get("artifacts") or []
+                    )
+                    session["stage"] = "review_revise" if has_file else "approved_render"
+                session["next_action"] = "resume"
+                result = {
+                    "ok": True,
+                    "message": "Paused. Accepted files were kept.",
+                    "artifacts": session.get("artifacts") or [],
+                }
+            elif plan_changed or session.get("stage") != "rendering":
                 result = {
                     "ok": True,
                     "message": "Local preview finished. Your later edits were kept.",
@@ -1441,6 +1476,16 @@ class CreativeDirector:
             presented = self.present(session)
             presented["action_result"] = result
             return presented
+
+    def _preview_is_current(self, session: dict[str, Any], working: dict[str, Any]) -> bool:
+        return int(session.get("preview_epoch") or 0) == int(working.get("preview_epoch") or 0)
+
+    def _mark_preview_failed(self, session: dict[str, Any]) -> None:
+        session["status"] = "failed"
+        session["next_action"] = "start_local_preview"
+        if session.get("stage") == "rendering":
+            session["stage"] = "approved_render"
+        session["stage_board"] = _stage_board(session["stage"], failed=session["stage"])
 
     def _mark_preview_cancelled(self, session: dict[str, Any], owner_id: str, session_id: str) -> bool:
         if not (_cancel_flag(owner_id, session_id).is_set() or session.get("status") == "cancelled"):

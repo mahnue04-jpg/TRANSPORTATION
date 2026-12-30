@@ -91,6 +91,8 @@ def test_director_panel_is_present_but_hidden_by_default():
     assert "authFetch" in JS
     assert "data-director-files" in JS
     assert "That would restart the plan" in JS
+    assert 'reason === "forced_refresh"' in JS
+    assert 'stage === "rendering" && state.status === "in_progress"' in JS
     assert "60 * 1000" not in JS
     assert "SpeechRecognition" in JS
     assert "res.status === 401" in JS

@@ -861,6 +861,190 @@ def test_preview_encode_error_keeps_cancelled_status(monkeypatch):
     assert final["stage"] != "rendering"
 
 
+def _harbor_ready_for_preview(director: CreativeDirector):
+    session = director.create_session(
+        "owner-a",
+        prompt="Make a vertical video for Harbor Lamp Co, a fictional lantern shop.",
+        category="social_media_video",
+        mode="guided",
+    )
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "update_plan",
+        {"title": "Harbor Lamp Co evening", "category": "social_media_video"},
+    )
+    director.apply_action("owner-a", session["id"], "create_project", {"title": "Harbor Lamp Co evening"})
+    director.apply_action(
+        "owner-a",
+        session["id"],
+        "acknowledge_rights",
+        {"original_or_cleared": True, "consent_acknowledged": True},
+    )
+    approved = director.approve(
+        "owner-a",
+        session["id"],
+        action="start_local_preview",
+        plan_version=director.get_session("owner-a", session["id"])["plan_version"],
+        effect="local_illustrated_preview",
+    )
+    return session, approved
+
+
+def test_stale_preview_does_not_finish_a_newer_encode(monkeypatch):
+    import threading
+
+    import app.core.nova.creative_studio.director_acceptance as acceptance
+
+    started = [threading.Event(), threading.Event()]
+    release = [threading.Event(), threading.Event()]
+    calls = {"n": 0}
+
+    def fake_render(session, root, **kwargs):
+        idx = calls["n"]
+        calls["n"] += 1
+        started[idx].set()
+        assert release[idx].wait(8)
+        return {
+            "ok": True,
+            "message": "preview",
+            "artifacts": [{"name": f"preview-{idx}.mp4", "kind": "video", "path": f"preview-{idx}.mp4"}],
+        }
+
+    monkeypatch.setattr(acceptance, "render_category_preview", fake_render)
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session, approved = _harbor_ready_for_preview(director)
+    errors: list[BaseException] = []
+
+    def run_preview() -> None:
+        try:
+            director.apply_action(
+                "owner-a",
+                session["id"],
+                "start_local_preview",
+                {},
+                approval_id=approved["approval"]["id"],
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    first = threading.Thread(target=run_preview)
+    first.start()
+    assert started[0].wait(5)
+    director.apply_action("owner-a", session["id"], "cancel", {})
+    second = threading.Thread(target=run_preview)
+    second.start()
+    assert started[1].wait(5)
+    mid = director.get_session("owner-a", session["id"])
+    assert mid["stage"] == "rendering"
+    assert mid["status"] == "in_progress"
+    release[0].set()
+    first.join(10)
+    after_stale = director.get_session("owner-a", session["id"])
+    assert after_stale["stage"] == "rendering"
+    assert after_stale["status"] == "in_progress"
+    names = [row.get("name") for row in after_stale.get("artifacts") or []]
+    assert "preview-0.mp4" not in names
+    release[1].set()
+    second.join(10)
+    assert errors == []
+    final = director.get_session("owner-a", session["id"])
+    assert final["stage"] == "review_revise"
+    names = [row.get("name") for row in final.get("artifacts") or []]
+    assert "preview-1.mp4" in names
+    assert "preview-0.mp4" not in names
+
+
+def test_pause_during_preview_leaves_rendering(monkeypatch):
+    import threading
+
+    import app.core.nova.creative_studio.director_acceptance as acceptance
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_render(session, root, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return {"ok": True, "message": "preview", "artifacts": [{"name": "preview.mp4", "kind": "video", "path": "preview.mp4"}]}
+
+    monkeypatch.setattr(acceptance, "render_category_preview", fake_render)
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session, approved = _harbor_ready_for_preview(director)
+    errors: list[BaseException] = []
+
+    def run_preview() -> None:
+        try:
+            director.apply_action(
+                "owner-a",
+                session["id"],
+                "start_local_preview",
+                {},
+                approval_id=approved["approval"]["id"],
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    worker = threading.Thread(target=run_preview)
+    worker.start()
+    assert started.wait(5)
+    paused = director.apply_action("owner-a", session["id"], "pause", {})
+    assert paused["status"] == "paused"
+    assert paused["stage"] != "rendering"
+    release.set()
+    worker.join(10)
+    assert errors == []
+    final = director.get_session("owner-a", session["id"])
+    assert final["status"] == "paused"
+    assert final["stage"] != "rendering"
+    assert any(row.get("name") == "preview.mp4" for row in final.get("artifacts") or [])
+
+
+def test_failed_preview_leaves_rendering_and_allows_retry_path(monkeypatch):
+    import threading
+
+    import app.core.nova.creative_studio.director_acceptance as acceptance
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_render(session, root, **kwargs):
+        started.set()
+        assert release.wait(5)
+        raise RuntimeError("encode failed")
+
+    monkeypatch.setattr(acceptance, "render_category_preview", fake_render)
+    studio = CreativeStudioService(CreativeStudioStore())
+    director = CreativeDirector(studio_service=studio)
+    session, approved = _harbor_ready_for_preview(director)
+    errors: list[BaseException] = []
+
+    def run_preview() -> None:
+        try:
+            director.apply_action(
+                "owner-a",
+                session["id"],
+                "start_local_preview",
+                {},
+                approval_id=approved["approval"]["id"],
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    worker = threading.Thread(target=run_preview)
+    worker.start()
+    assert started.wait(5)
+    release.set()
+    worker.join(10)
+    assert errors
+    final = director.get_session("owner-a", session["id"])
+    assert final["status"] == "failed"
+    assert final["stage"] != "rendering"
+    assert final["next_action"] == "start_local_preview"
+
+
 def test_guidance_uses_plain_language_and_back_retry_cancel():
     director = CreativeDirector()
     session = director.create_session(

@@ -147,6 +147,8 @@ test("Director uses session authFetch and does not rewind the same category", ()
   assert.match(js, /data-director-files/);
   assert.match(js, /function renderArtifacts[\s\S]*list\.innerHTML = ""/);
   assert.doesNotMatch(js, /function renderArtifacts[\s\S]*host\.innerHTML = ""/);
+  assert.match(js, /reason === "forced_refresh"/);
+  assert.match(js, /stage === "rendering" && state\.status === "in_progress"/);
 });
 
 test("studio login remounts Director and skips repeat 403 guardrails", () => {

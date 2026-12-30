@@ -321,7 +321,7 @@
     var retryBtn = $("director-v2-retry");
     var hasSession = !!(state && state.id);
     var cancelled = !!(state && state.status === "cancelled");
-    var busy = !cancelled && !!(state && state.stage === "rendering");
+    var busy = !!(state && state.stage === "rendering" && state.status === "in_progress");
     if (nextBtn) {
       nextBtn.hidden = !hasSession;
       nextBtn.textContent = continueButtonLabel(state);
@@ -479,8 +479,8 @@
     applyState(presented);
     if (
       presented &&
-      presented.status !== "cancelled" &&
-      (action === "start_local_preview" || presented.stage === "rendering" || nextActionOf(presented) === "poll_status")
+      presented.stage === "rendering" &&
+      presented.status === "in_progress"
     ) {
       schedulePoll();
     }
@@ -494,7 +494,7 @@
         var presented = await api("/api/nova/creative/director/v2/sessions/" + encodeURIComponent(sessionId), { generation: generation });
         if (presented && presented.__stale) return;
         applyState(presented);
-        if (presented && presented.stage === "rendering" && presented.status !== "cancelled") schedulePoll();
+        if (presented && presented.stage === "rendering" && presented.status === "in_progress") schedulePoll();
       } catch (err) {
         if (isCurrent(generation)) setStatus(err.message || "Could not refresh Director status.");
       }
@@ -705,6 +705,7 @@
   }
   function onAuthRecovered(event) {
     var reason = event && event.detail ? String(event.detail.reason || "") : "";
+    if (reason === "forced_refresh") return;
     if (reason === "session_replaced") {
       teardown({ signedOut: false, keepStoredSession: false });
       boot();
