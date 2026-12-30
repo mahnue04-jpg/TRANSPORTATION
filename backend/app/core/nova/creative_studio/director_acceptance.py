@@ -280,7 +280,11 @@ def _artifact(kind: str, path: Path, extra: dict[str, Any] | None = None) -> dic
 
 
 def _imported_audio_seconds(session: dict[str, Any], fallback: float) -> float:
-    """Imported soundtrack/narration duration controls music and score exports."""
+    """Imported soundtrack/narration duration controls music and score exports.
+
+    Never longer than the reviewed plan or the category cap. A short authorized
+    track may still shorten the export.
+    """
     from app.core.nova.creative_studio.director_library import imported_bundle
     from app.core.nova.creative_studio.director_media import probe_media
 
@@ -294,7 +298,9 @@ def _imported_audio_seconds(session: dict[str, Any], fallback: float) -> float:
         return float(fallback)
     if probed < 0.4:
         return float(fallback)
-    return probed
+    category = str(session.get("category") or "")
+    cap = float(plan_duration_cap(category)) if category else float(fallback)
+    return min(probed, cap, float(fallback))
 
 
 def _clip_imported_kwargs(session: dict[str, Any]) -> dict[str, Any]:

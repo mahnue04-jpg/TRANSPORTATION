@@ -233,7 +233,7 @@ def render_or_resume_longform(
             return {"ok": True, "resumed": True, "manifest": manifest, "output": joined_row}
         joined_path = work / "longform-joined-resume.mp4"
     parts = [Path(row["path"]) for row in chapters_out]
-    imported_join = imported_footage is not None or quality_class == "user_imported"
+    imported_join = imported_footage is not None or imported_still is not None
     joiner = repair_chapter_open_seams if len(parts) > 1 and not imported_join else concat_videos
     joined = joiner(parts, joined_path, work=work / "join", replace=True)
     duration = float(joined.get("duration_seconds") or 0.0)
@@ -256,7 +256,7 @@ def render_or_resume_longform(
             "imported_footage_composite"
             if imported_footage is not None
             else "imported_still_composite"
-            if quality_class == "user_imported"
+            if imported_still is not None
             else "segmented_puppet_keyframe_chapters"
         ),
         "genuine_photoreal_motion": False,

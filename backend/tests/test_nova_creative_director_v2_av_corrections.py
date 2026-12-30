@@ -612,6 +612,7 @@ def test_longform_join_uses_chapter_open_seam_repair():
 
     source = inspect.getsource(longform)
     assert "repair_chapter_open_seams" in source
+    assert "imported_join = imported_footage is not None or imported_still is not None" in source
     assert "joiner = repair_chapter_open_seams if len(parts) > 1 and not imported_join else concat_videos" in source
     assert 'joined_row.get("seam_repair")' in source
     assert "SEAM_REPAIR_VERSION" in source

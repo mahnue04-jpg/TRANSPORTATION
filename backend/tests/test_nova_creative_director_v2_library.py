@@ -364,6 +364,26 @@ def test_imported_track_controls_music_and_score_duration(tmp_path: Path, monkey
     assert 2.6 <= score_dur <= 3.4
 
 
+def test_imported_audio_seconds_respects_plan_and_category_cap(monkeypatch, tmp_path: Path):
+    from app.core.nova.creative_studio import director_acceptance
+    from app.core.nova.creative_studio import director_library
+    from app.core.nova.creative_studio import director_media
+
+    wav = tmp_path / "long-authorized.wav"
+    wav.write_bytes(b"RIFF")
+    monkeypatch.setattr(director_library, "imported_bundle", lambda session: {"soundtrack": wav})
+    monkeypatch.setattr(director_media, "probe_media", lambda path: {"duration_seconds": 600.0})
+    music = director_acceptance._imported_audio_seconds({"category": "music_video"}, 180)
+    assert music == 180.0
+    soundtrack = director_acceptance._imported_audio_seconds({"category": "original_soundtrack"}, 150)
+    assert soundtrack == 150.0
+    within_cap = director_acceptance._imported_audio_seconds({"category": "music_video"}, 210)
+    assert within_cap == 210.0
+    monkeypatch.setattr(director_media, "probe_media", lambda path: {"duration_seconds": 3.0})
+    short_track = director_acceptance._imported_audio_seconds({"category": "music_video"}, 180)
+    assert short_track == 3.0
+
+
 @pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for imported footage duration")
 def test_imported_footage_encode_and_six_chapter_join_honor_plan(tmp_path: Path):
     from app.core.nova.creative_studio.director_longform import render_or_resume_longform
