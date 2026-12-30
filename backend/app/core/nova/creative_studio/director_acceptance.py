@@ -34,6 +34,7 @@ FIXTURES: dict[str, dict[str, Any]] = {
         "seconds": 45,
         "width": 540,
         "height": 960,
+        "file_stem": "A01-harbor-lamp-social",
         "captions": [
             "Harbor Lamp Co lights the evening walk.",
             "Original brass, original glow, original story.",
@@ -46,6 +47,7 @@ FIXTURES: dict[str, dict[str, Any]] = {
         "brand": "Northwind Kettle",
         "title": "Northwind Kettle — steady heat",
         "cta": "Northwind Kettle · fictional kitchen brand",
+        "file_stem": "A02-northwind-kettle",
         "seconds_variants": (15, 30, 60),
         "width": 960,
         "height": 540,
@@ -117,6 +119,20 @@ FIXTURES: dict[str, dict[str, Any]] = {
         "brand": "Willow & Pine Provisions",
         "title": "Willow & Pine Provisions kit",
         "cta": "Willow & Pine Provisions · fictional grocer",
+        "file_stem": "A07-willow-pine",
+        "image_stem": "A07-willow-pine",
+        "social_seconds": 30,
+        "seconds_variants": (15, 30, 60),
+        "captions": [
+            "Willow & Pine Provisions opens at first light.",
+            "Original grocer, original shelves, original story.",
+            "Willow & Pine Provisions · fictional grocer.",
+        ],
+        "characters": [{"name": "Maren Willow", "color": (96, 132, 88)}],
+        "palette": ((36, 56, 44), (120, 148, 96)),
+        "palette_character": ((80, 108, 72), (220, 200, 160)),
+        "palette_background": ((36, 56, 44), (120, 148, 96)),
+        "palette_marketing": ((88, 64, 48), (212, 180, 120)),
         "brief": (
             "Willow & Pine Provisions is a fictional neighborhood grocer. "
             "This package holds a 30-second commercial, a vertical social cut, "
@@ -193,6 +209,31 @@ def _session_fixture(category: str, session: dict[str, Any]) -> dict[str, Any]:
         captions = list(fx["captions"])
         captions[0] = prompt[:90]
         fx["captions"] = captions
+    brief = session.get("customer_brief") or plan.get("customer_brief") or {}
+    if isinstance(brief, dict) and brief:
+        for key in (
+            "brand",
+            "title",
+            "cta",
+            "brief",
+            "file_stem",
+            "image_stem",
+            "palette",
+            "palette_character",
+            "palette_background",
+            "palette_marketing",
+        ):
+            if brief.get(key) is not None:
+                fx[key] = brief[key]
+        if brief.get("captions"):
+            fx["captions"] = list(brief["captions"])
+        if brief.get("characters"):
+            fx["characters"] = list(brief["characters"])
+            fx["character"] = brief["characters"][0]
+        if brief.get("seconds") is not None:
+            fx["seconds"] = min(max(float(brief["seconds"]), 1.0), float(plan_duration_cap(category)))
+        if brief.get("seconds_variants"):
+            fx["seconds_variants"] = tuple(brief["seconds_variants"])
     return fx
 
 
@@ -251,8 +292,9 @@ def _timed_captions(captions: list[str], seconds: float) -> list[tuple[float, fl
 
 def _render_social(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     fx = _session_fixture("social_media_video", session)
-    video = work / "A01-harbor-lamp-social.mp4"
-    srt = work / "A01-harbor-lamp-social.srt"
+    stem = str(fx.get("file_stem") or "A01-harbor-lamp-social")
+    video = work / f"{stem}.mp4"
+    srt = work / f"{stem}.srt"
     seconds = _test_seconds(fx["seconds"])
     captions = _timed_captions(fx["captions"], seconds)
     write_srt(srt, captions)
@@ -294,10 +336,14 @@ def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     fx = _session_fixture("business_commercial", session)
     artifacts = []
     evidence = None
+    stem = str(fx.get("file_stem") or "A02-northwind-kettle")
     for planned in fx["seconds_variants"]:
         seconds = _test_seconds(planned)
         captions = _timed_captions(fx["captions"], seconds)
-        video = work / f"A02-northwind-kettle-{planned}s.mp4"
+        video = work / f"{stem}-{planned}s.mp4"
+        srt = work / f"{stem}-{planned}s.srt"
+        write_srt(srt, captions)
+        artifacts.append(_artifact("caption", srt, {"variant_seconds": planned}))
         probe = assemble_talking_clip(
             work=work / f"encode-{planned}",
             output=video,
@@ -316,8 +362,13 @@ def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         artifacts.append(_artifact("video", video, probe))
         if planned == fx["seconds_variants"][0]:
             evidence = motion_probe_frames(video, [0.15, max(0.4, seconds / 2), max(0.5, seconds - 0.12)], work / "frames")
-    write_srt(work / "A02-captions.srt", _timed_captions(fx["captions"], float(fx["seconds_variants"][-1])))
-    artifacts.append(_artifact("caption", work / "A02-captions.srt"))
+    longest = work / f"{stem}-captions.srt"
+    write_srt(longest, _timed_captions(fx["captions"], float(fx["seconds_variants"][-1])))
+    artifacts.append(_artifact("caption", longest))
+    if stem == "A02-northwind-kettle":
+        legacy = work / "A02-captions.srt"
+        write_srt(legacy, _timed_captions(fx["captions"], float(fx["seconds_variants"][-1])))
+        artifacts.append(_artifact("caption", legacy))
     return {
         "ok": True,
         "message": "Local 15/30/60 commercial variants assembled with moving puppet keyframes and shared brand cast. Not photoreal lip sync.",
@@ -489,9 +540,20 @@ def _render_movie(work: Path, session: dict[str, Any], *, longform_seconds: floa
 
 def _render_images(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     fx = _session_fixture("image_production", session)
-    character = work / "A08-character.png"
-    background = work / "A08-background.png"
-    marketing = work / "A08-marketing.jpg"
+    stem = str(fx.get("image_stem") or fx.get("file_stem") or "A08")
+    if stem == "A08":
+        character = work / "A08-character.png"
+        background = work / "A08-background.png"
+        marketing = work / "A08-marketing.jpg"
+        marketing_png = work / "A08-marketing-source.png"
+        rights = work / "A08-rights.json"
+    else:
+        character = work / f"{stem}-character.png"
+        background = work / f"{stem}-background.png"
+        marketing = work / f"{stem}-marketing.jpg"
+        marketing_png = work / f"{stem}-marketing-source.png"
+        rights = work / f"{stem}-rights.json"
+    brand = str(fx.get("brand") or "Willow & Pine Provisions")
     draw_original_scene(
         character,
         width=1024,
@@ -507,23 +569,21 @@ def _render_images(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         width=1920,
         height=1080,
         palette=fx["palette_background"],
-        title="Willow & Pine storefront",
+        title=f"{brand} storefront",
         subtitle="Original background",
         badge="PNG · 16:9",
     )
-    marketing_png = work / "A08-marketing-source.png"
     draw_original_scene(
         marketing_png,
         width=1080,
         height=1350,
         palette=fx["palette_marketing"],
-        title="Willow & Pine Provisions",
+        title=brand,
         subtitle="Fictional marketing still",
         characters=[fx["character"]],
         badge="JPEG · 4:5",
     )
-    burn_caption(marketing_png, marketing, "Willow & Pine Provisions", cta="Fictional brand · not a live offer")
-    rights = work / "A08-rights.json"
+    burn_caption(marketing_png, marketing, brand, cta=str(fx.get("cta") or "Fictional brand · not a live offer"))
     rights.write_text(
         json.dumps({"original_artwork": True, "likeness": False, "paid_provider_charges": False}, indent=2),
         encoding="utf-8",
@@ -542,13 +602,62 @@ def _render_images(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _package_customer_brief(fx: dict[str, Any]) -> dict[str, Any]:
+    """One fictional customer identity for every nested package member."""
+    return {
+        "brand": fx["brand"],
+        "title": fx["title"],
+        "cta": fx["cta"],
+        "captions": list(fx.get("captions") or []),
+        "characters": list(fx.get("characters") or [{"name": "Maren Willow", "color": (96, 132, 88)}]),
+        "file_stem": fx.get("file_stem") or "A07-willow-pine",
+        "image_stem": fx.get("image_stem") or "A07-willow-pine",
+        "seconds": fx.get("social_seconds") or 30,
+        "seconds_variants": tuple(fx.get("seconds_variants") or (15, 30, 60)),
+        "palette": fx.get("palette"),
+        "palette_character": fx.get("palette_character"),
+        "palette_background": fx.get("palette_background"),
+        "palette_marketing": fx.get("palette_marketing"),
+        "brief": fx.get("brief"),
+    }
+
+
 def _render_package(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     fx = _session_fixture("business_production_package", session)
-    nested = {**session, "id": session["id"] + "-pkg", "category": "business_commercial", "title": fx["brand"] + " commercial"}
+    brief_payload = _package_customer_brief(fx)
+    nested = {
+        **session,
+        "id": session["id"] + "-pkg",
+        "category": "business_commercial",
+        "title": fx["brand"] + " commercial",
+        "prompt": fx["brief"],
+        "customer_brief": {**brief_payload, "title": f"{fx['brand']} — storefront commercial"},
+    }
     commercial = _render_commercial(work / "commercial", nested)
-    social_session = {**session, "id": session["id"] + "-pkg-social", "category": "social_media_video", "title": fx["brand"] + " social"}
+    social_session = {
+        **session,
+        "id": session["id"] + "-pkg-social",
+        "category": "social_media_video",
+        "title": fx["brand"] + " social",
+        "prompt": fx["brief"],
+        "customer_brief": {
+            **brief_payload,
+            "title": f"{fx['brand']} — vertical social",
+            "file_stem": f"{brief_payload['file_stem']}-social",
+        },
+    }
     social = _render_social(work / "social", social_session)
-    images = _render_images(work / "images", {**session, "id": session["id"] + "-pkg-images", "category": "image_production"})
+    images = _render_images(
+        work / "images",
+        {
+            **session,
+            "id": session["id"] + "-pkg-images",
+            "category": "image_production",
+            "title": fx["title"],
+            "prompt": fx["brief"],
+            "customer_brief": brief_payload,
+        },
+    )
     brief = work / "brand-brief.txt"
     brief.write_text(fx["brief"], encoding="utf-8")
     manifest = work / "package-manifest.json"

@@ -298,7 +298,7 @@ def test_create_project_refuses_protected_fixture_alias():
     assert studio.list_projects("owner-a") == []
 
 
-def test_pcm_fallback_refuses_channel_or_rate_mismatch(tmp_path: Path):
+def test_pcm_fallback_converts_channel_mismatch_and_keeps_score_clock(tmp_path: Path):
     import wave
 
     from app.core.nova.creative_studio.director_media import _mix_pcm_fallback

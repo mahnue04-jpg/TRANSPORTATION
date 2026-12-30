@@ -381,6 +381,18 @@ def concat_videos(parts: list[Path], output: Path, *, work: Path, replace: bool 
     return probe_media(output)
 
 
+def wav_duration_seconds(path: Path) -> float:
+    """Measured WAV clock from the file itself. Never a hardcoded program length."""
+    if not path.is_file():
+        return 0.0
+    with wave.open(str(path), "rb") as handle:
+        rate = float(handle.getframerate() or 0.0)
+        frames = float(handle.getnframes() or 0.0)
+    if rate <= 0.0:
+        return 0.0
+    return frames / rate
+
+
 def fit_wav_duration(source: Path, output: Path, *, seconds: float) -> Path:
     """Pad or trim a WAV to an exact local duration. No paid provider."""
     duration = float(seconds)
@@ -413,9 +425,23 @@ def fit_wav_duration(source: Path, output: Path, *, seconds: float) -> Path:
 
 
 def mix_score_and_speech(speech: Path, score: Path, output: Path) -> Path:
-    """Duck original score under local speech. Copied in spirit from Movie Studio PCM mix; isolated files only."""
+    """Duck original score under local speech for the measured score clock.
+
+    Speech is padded to the score duration *before* asplit/sidechain so a shorter
+    voice bed cannot truncate the musical tail. Isolated original files only.
+    """
     output.parent.mkdir(parents=True, exist_ok=True)
+    if not score.is_file():
+        raise DirectorMediaError("AUDIO_REQUIRED", "Original score WAV is required.")
+    program = wav_duration_seconds(score)
+    if program <= 0.0:
+        shutil.copyfile(score, output)
+        return output
+    if not speech.is_file() or speech.stat().st_size < 44:
+        shutil.copyfile(score, output)
+        return output
     ffmpeg = _ffmpeg()
+    clock = f"{program:.6f}"
     result = subprocess.run(
         [
             ffmpeg,
@@ -426,14 +452,18 @@ def mix_score_and_speech(speech: Path, score: Path, output: Path) -> Path:
             str(speech),
             "-filter_complex",
             (
-                "[1:a]aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono[sp];"
-                "[0:a]aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono[sc];"
+                f"[1:a]aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono,"
+                f"apad=whole_dur={clock},atrim=0:{clock},asetpts=PTS-STARTPTS[sp];"
+                f"[0:a]aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono,"
+                f"apad=whole_dur={clock},atrim=0:{clock},asetpts=PTS-STARTPTS[sc];"
                 "[sp]asplit[voice][scan];"
                 "[sc][scan]sidechaincompress=threshold=0.05:ratio=6:attack=20:release=180:makeup=2[ducked];"
-                "[ducked][voice]amix=inputs=2:duration=longest:dropout_transition=0,alimiter=limit=0.95[a]"
+                "[ducked][voice]amix=inputs=2:duration=first:dropout_transition=0,alimiter=limit=0.95[a]"
             ),
             "-map",
             "[a]",
+            "-t",
+            clock,
             str(output),
         ],
         check=False,
@@ -442,41 +472,74 @@ def mix_score_and_speech(speech: Path, score: Path, output: Path) -> Path:
         timeout=90,
     )
     if result.returncode == 0 and output.is_file() and output.stat().st_size > 44:
-        return output
+        mixed_clock = wav_duration_seconds(output)
+        if abs(mixed_clock - program) <= 0.12:
+            return output
     return _mix_pcm_fallback(speech, score, output)
 
 
+def _pcm_mono_s16(raw: bytes, *, channels: int, width: int, rate: int, target_rate: int) -> array.array:
+    """Convert arbitrary PCM to mono s16 at the score sample rate. Zero-fill happens at mix time."""
+    if width == 1:
+        samples_u8 = list(raw)
+        values = [int((sample - 128) * 256) for sample in samples_u8]
+    elif width == 2:
+        count = len(raw) // 2
+        values = list(struct.unpack("<" + "h" * count, raw[: count * 2]))
+    else:
+        return array.array("h")
+    ch = max(1, int(channels or 1))
+    if ch > 1:
+        values = [
+            int(sum(values[index : index + ch]) / ch)
+            for index in range(0, len(values) - ch + 1, ch)
+        ]
+    if rate != target_rate and rate > 0 and target_rate > 0 and values:
+        src_len = len(values)
+        dst_len = max(1, int(round(src_len * float(target_rate) / float(rate))))
+        resampled: list[int] = []
+        for index in range(dst_len):
+            pos = index * (src_len - 1) / max(1, dst_len - 1)
+            left = int(pos)
+            right = min(src_len - 1, left + 1)
+            frac = pos - left
+            resampled.append(int(values[left] * (1.0 - frac) + values[right] * frac))
+        values = resampled
+    return array.array("h", (max(-32767, min(32767, int(sample))) for sample in values))
+
+
 def _mix_pcm_fallback(speech: Path, score: Path, output: Path) -> Path:
+    """Full score duration. Zero-fill missing voice. Duck only while voice is active."""
+    output.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(score), "rb") as handle:
         channels, width, rate = handle.getnchannels(), handle.getsampwidth(), handle.getframerate()
         music = handle.readframes(handle.getnframes())
-    with wave.open(str(speech), "rb") as handle:
-        if (
-            handle.getsampwidth() != width
-            or handle.getnchannels() != channels
-            or handle.getframerate() != rate
-        ):
-            shutil.copyfile(score, output)
-            return output
-        voices = handle.readframes(handle.getnframes())
     if width != 2:
         shutil.copyfile(score, output)
         return output
-    music_arr = array.array("h")
-    music_arr.frombytes(music)
+    music_arr = _pcm_mono_s16(music, channels=channels, width=width, rate=rate, target_rate=rate)
     voice_arr = array.array("h")
-    voice_arr.frombytes(voices)
-    n = min(len(music_arr), len(voice_arr))
+    if speech.is_file() and speech.stat().st_size >= 44:
+        with wave.open(str(speech), "rb") as handle:
+            voice_arr = _pcm_mono_s16(
+                handle.readframes(handle.getnframes()),
+                channels=handle.getnchannels(),
+                width=handle.getsampwidth(),
+                rate=handle.getframerate(),
+                target_rate=rate,
+            )
+    n = len(music_arr)
     mixed = array.array("h")
+    voice_len = len(voice_arr)
     for index in range(n):
-        voice = voice_arr[index]
+        voice = voice_arr[index] if index < voice_len else 0
         music_sample = music_arr[index]
-        duck = 0.22 if abs(voice) / 32768.0 > 0.04 else 0.55
+        duck = 0.22 if abs(voice) / 32768.0 > 0.04 else 1.0
         sample = int(music_sample * duck + voice * 0.92)
-        mixed.append(max(-32768, min(32767, sample)))
+        mixed.append(max(-32767, min(32767, sample)))
     with wave.open(str(output), "wb") as handle:
-        handle.setnchannels(channels)
-        handle.setsampwidth(width)
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
         handle.setframerate(rate)
         handle.writeframes(mixed.tobytes())
     return output

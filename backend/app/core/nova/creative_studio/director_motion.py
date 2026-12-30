@@ -8,10 +8,12 @@ assets.
 
 from __future__ import annotations
 
+import array
 import math
 import os
 import shutil
 import subprocess
+import wave
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageStat
 from app.core.nova.creative_studio.director_media import (
     DirectorMediaError,
     _ffmpeg,
+    _pcm_mono_s16,
     fit_wav_duration,
     mix_score_and_speech,
     probe_media,
@@ -39,6 +42,58 @@ def visible_cast(characters: list[dict[str, Any]] | None, *, planned_count: int 
     total = int(planned_count) if planned_count is not None else (len(characters) if characters else 0)
     extras = max(0, total - len(cast))
     return cast, extras
+
+
+def wrap_text_to_width(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.ImageFont,
+    max_width: int,
+    max_rows: int,
+) -> list[str]:
+    """Pixel-measured wrap. Ellipsis only when rows are exhausted."""
+    raw = " ".join(str(text or "").split())
+    if not raw or max_rows <= 0 or max_width <= 8:
+        return []
+
+    def _width(value: str) -> int:
+        box = draw.textbbox((0, 0), value, font=font)
+        return int(box[2] - box[0])
+
+    words = raw.split(" ")
+    lines: list[str] = []
+    current = ""
+    remaining = False
+    for index, word in enumerate(words):
+        candidate = word if not current else f"{current} {word}"
+        if _width(candidate) <= max_width:
+            current = candidate
+            continue
+        if current:
+            lines.append(current)
+            current = word
+        else:
+            cut = word
+            while cut and _width(cut) > max_width:
+                cut = cut[:-1]
+            lines.append(cut or word[:1])
+            current = word[len(cut):] if cut else ""
+        if len(lines) >= max_rows:
+            remaining = index < len(words) - 1 or bool(current)
+            current = ""
+            break
+    if current and len(lines) < max_rows:
+        lines.append(current)
+    elif current:
+        remaining = True
+    lines = [line for line in lines if line][:max_rows]
+    if remaining and lines:
+        last = lines[-1].rstrip()
+        ellipsis = "…"
+        while last and _width(last + ellipsis) > max_width:
+            last = last[:-1].rstrip()
+        lines[-1] = (last + ellipsis) if last else ellipsis
+    return lines
 
 
 def extras_overlay_text(extras: int, *, width: int) -> str:
@@ -139,6 +194,81 @@ def speak_dialogue(lines: list[str], dest: Path, *, seconds: float) -> dict[str,
         "license": "GPL-3.0-or-later",
         "lip_sync": False,
         "mouth_cues": "rms_and_timed_windows",
+        "paid_provider_charges": False,
+    }
+
+
+def speak_timed_cues(
+    cues: list[tuple[float, float, str]],
+    dest: Path,
+    *,
+    seconds: float,
+    rate: int = 24000,
+) -> dict[str, Any]:
+    """Place original fictional voice cues on the scene/shot clock.
+
+    Out-of-order cues are sorted by start. Gaps stay silent on purpose so the
+    musical bed can continue. Not phoneme lip sync.
+    """
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    duration = max(0.2, float(seconds))
+    total = max(1, int(duration * rate))
+    bed = array.array("h", [0] * total)
+    placed: list[dict[str, Any]] = []
+    ordered = sorted(
+        (
+            (max(0.0, float(start)), max(float(start) + 0.05, float(end)), str(text or "").strip())
+            for start, end, text in cues
+        ),
+        key=lambda row: row[0],
+    )
+    for start, end, text in ordered:
+        if not text:
+            placed.append({"start": start, "end": end, "text": "", "silence": True})
+            continue
+        assert_fixture_is_original(text)
+        clip = dest.parent / f"{dest.stem}-cue-{len(placed):02d}.wav"
+        spoken = speak_dialogue([text], clip, seconds=max(0.4, end - start))
+        if not spoken.get("ok") or not spoken.get("path"):
+            placed.append({"start": start, "end": end, "text": text, "ok": False})
+            continue
+        with wave.open(str(spoken["path"]), "rb") as handle:
+            samples = _pcm_mono_s16(
+                handle.readframes(handle.getnframes()),
+                channels=handle.getnchannels(),
+                width=handle.getsampwidth(),
+                rate=handle.getframerate(),
+                target_rate=rate,
+            )
+        i0 = min(total, max(0, int(start * rate)))
+        i1 = min(total, max(i0 + 1, int(end * rate)))
+        span = min(len(samples), i1 - i0)
+        bed[i0 : i0 + span] = samples[:span]
+        placed.append(
+            {
+                "start": start,
+                "end": end,
+                "text": text,
+                "ok": True,
+                "offset_seconds": i0 / float(rate),
+                "silence": False,
+            }
+        )
+    with wave.open(str(dest), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(bed.tobytes())
+    any_ok = any(row.get("ok") for row in placed)
+    return {
+        "ok": any_ok,
+        "engine": "espeak-ng" if any_ok else None,
+        "path": str(dest) if dest.is_file() else None,
+        "narration": any_ok,
+        "license": "GPL-3.0-or-later",
+        "lip_sync": False,
+        "mouth_cues": "timed_scene_windows",
+        "cues": placed,
         "paid_provider_charges": False,
     }
 
@@ -258,28 +388,52 @@ def draw_motion_frame(
         )
         name = str(character.get("name") or f"Cast {index + 1}")[:16]
         draw.text((cx - scale, cy + int(scale * 0.55)), name, fill=(250, 248, 242), font=_font(max(12, height // 32)))
+    margin = max(12, width // 40)
+    usable = max(40, width - margin * 2)
+    title_font = _font(max(15, min(28, height // 22)))
     shot_font = _font(max(12, height // 30))
     extras_font = _font(max(12, height // 32))
-    shot_y = 10 + max(22, height // 24)
+    cap_font = _font(max(13, min(24, height // 24)))
+    cta_font = _font(max(12, min(20, height // 28)))
+    title_lines = wrap_text_to_width(draw, title, title_font, usable, 2)
+    shot_lines = wrap_text_to_width(
+        draw,
+        f"Shot {shot_index + 1}/{shot_count} · original puppet keyframes",
+        shot_font,
+        usable,
+        1,
+    )
     extras_line = extras_overlay_text(extras, width=width)
-    extras_y = shot_y + max(16, height // 28)
-    bar_h = max(70, height // 7, (extras_y + max(16, height // 28) + 8) if extras_line else 0)
+    extras_lines = wrap_text_to_width(draw, extras_line, extras_font, usable, 1) if extras_line else []
+    title_h = max(18, height // 24)
+    shot_h = max(16, height // 28)
+    extras_h = max(16, height // 32)
+    bar_h = 10 + len(title_lines) * title_h + len(shot_lines) * shot_h + len(extras_lines) * extras_h + 10
+    bar_h = max(bar_h, 64)
     draw.rectangle((0, 0, width, bar_h), fill=(16, 14, 12))
-    draw.text((18, 10), title[:48], fill=(250, 248, 242), font=_font(max(16, height // 22)))
-    max_line = max(40, width - 36)
-    shot_line = f"Shot {shot_index + 1}/{shot_count} · original puppet keyframes"
-    while shot_line and draw.textbbox((0, 0), shot_line, font=shot_font)[2] > max_line:
-        shot_line = shot_line[:-1]
-    draw.text((18, shot_y), shot_line.rstrip(" ·"), fill=(230, 220, 200), font=shot_font)
-    if extras_line:
-        while extras_line and draw.textbbox((0, 0), extras_line, font=extras_font)[2] > max_line:
-            extras_line = extras_line[:-1]
-        draw.text((18, extras_y), extras_line.rstrip(" ·,"), fill=(244, 213, 141), font=extras_font)
-    cap_top = int(height * 0.78)
+    y = 8
+    for line in title_lines:
+        draw.text((margin, y), line, fill=(250, 248, 242), font=title_font)
+        y += title_h
+    for line in shot_lines:
+        draw.text((margin, y), line, fill=(230, 220, 200), font=shot_font)
+        y += shot_h
+    for line in extras_lines:
+        draw.text((margin, y), line, fill=(244, 213, 141), font=extras_font)
+        y += extras_h
+    cap_lines = wrap_text_to_width(draw, caption, cap_font, usable, 2)
+    cta_lines = wrap_text_to_width(draw, cta, cta_font, usable, 2) if cta else []
+    cap_line_h = max(18, height // 26)
+    cap_h = 10 + (len(cap_lines) + len(cta_lines)) * cap_line_h + 8
+    cap_top = max(bar_h + 8, height - cap_h)
     draw.rectangle((0, cap_top, width, height), fill=(16, 14, 12))
-    draw.text((16, cap_top + 8), caption[:90], fill=(250, 248, 242), font=_font(max(14, height // 24)))
-    if cta:
-        draw.text((16, cap_top + 8 + max(24, height // 22)), cta[:70], fill=(244, 213, 141), font=_font(max(13, height // 28)))
+    y = cap_top + 6
+    for line in cap_lines:
+        draw.text((margin, y), line, fill=(250, 248, 242), font=cap_font)
+        y += cap_line_h
+    for line in cta_lines:
+        draw.text((margin, y), line, fill=(244, 213, 141), font=cta_font)
+        y += cap_line_h
     if fade < 0.999:
         overlay = Image.new("RGB", (width, height), (8, 8, 8))
         image = Image.blend(overlay, image, max(0.0, min(1.0, fade)))
@@ -527,7 +681,10 @@ def assemble_talking_clip(
     work.mkdir(parents=True, exist_ok=True)
     score = work / "score.wav"
     write_score_wav(score, seconds=seconds, mood=mood, genre=genre)
-    speech = speak_dialogue(dialogue, work / "speech.wav", seconds=seconds)
+    timed = list(captions or [])
+    if not timed and dialogue:
+        timed = [(0.0, float(seconds), " ".join(str(line) for line in dialogue if str(line).strip()))]
+    speech = speak_timed_cues(timed, work / "speech.wav", seconds=seconds)
     mixed = work / "mix.wav"
     padded = work / "program.wav"
     if speech.get("ok") and speech.get("path"):
