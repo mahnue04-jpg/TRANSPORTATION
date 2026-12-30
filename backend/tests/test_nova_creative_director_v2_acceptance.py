@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app.core.nova.creative_studio.director import CreativeDirector, DirectorError
+from app.core.nova.creative_studio.director import CreativeDirector, DirectorError, _cancel_flag
 from app.core.nova.creative_studio.director_acceptance import (
     FIXTURES,
     _session_fixture,
@@ -565,6 +565,97 @@ def test_back_after_cancel_allows_full_length(monkeypatch):
     )
     assert calls and calls[0].get("longform_seconds") == 1800
     assert presented["action_result"].get("full_length") is True
+
+
+def test_ordinary_export_after_cancel_allows_later_full_length(monkeypatch):
+    calls: list[dict] = []
+
+    def fake_render(session, root, **kwargs):
+        calls.append(kwargs)
+        return {
+            "ok": True,
+            "artifacts": [{"name": "movie-full.mp4", "kind": "video", "path": "movie-full.mp4"}],
+            "rendered_seconds": kwargs.get("longform_seconds"),
+        }
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.director_acceptance.render_category_preview",
+        fake_render,
+    )
+    director = CreativeDirector()
+    session_id = _movie_ready_for_export(director)
+    director.apply_action("owner-a", session_id, "cancel", {})
+    downloaded = director.apply_action(
+        "owner-a",
+        session_id,
+        "export_deliverable",
+        {},
+        approval_id=_approve_export(director, session_id),
+    )
+    assert downloaded["stage"] == "delivered"
+    assert calls == []
+    presented = director.apply_action(
+        "owner-a",
+        session_id,
+        "export_deliverable",
+        {"full_length": True},
+        approval_id=_approve_export(director, session_id),
+    )
+    assert calls and calls[0].get("longform_seconds") == 1800
+    assert presented["action_result"].get("full_length") is True
+
+
+def test_retry_does_not_clear_in_flight_cancel_during_full_length(monkeypatch):
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_render(session, root, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return {
+            "ok": True,
+            "artifacts": [{"name": "movie-full.mp4", "kind": "video", "path": "movie-full.mp4"}],
+            "rendered_seconds": kwargs.get("longform_seconds"),
+        }
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.director_acceptance.render_category_preview",
+        fake_render,
+    )
+    director = CreativeDirector()
+    session_id = _movie_ready_for_export(director)
+    raw = director.store.get("owner-a", session_id)
+    assert raw is not None
+    raw.setdefault("jobs", []).append({"kind": "generate_script", "status": "ERROR", "request_id": "job-retry"})
+    director.store.save(raw)
+    errors: list[BaseException] = []
+
+    def run_export() -> None:
+        try:
+            director.apply_action(
+                "owner-a",
+                session_id,
+                "export_deliverable",
+                {"full_length": True},
+                approval_id=_approve_export(director, session_id),
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    worker = threading.Thread(target=run_export)
+    worker.start()
+    assert started.wait(5)
+    _cancel_flag("owner-a", session_id).set()
+    director.apply_action("owner-a", session_id, "retry", {})
+    release.set()
+    worker.join(10)
+    assert errors == []
+    final = director.get_session("owner-a", session_id)
+    assert final["status"] == "cancelled"
+    assert final["stage"] != "delivered"
+    assert final.get("pending_full_length") is not True
 
 
 def test_failed_full_length_export_stays_reviewable_for_retry(monkeypatch):

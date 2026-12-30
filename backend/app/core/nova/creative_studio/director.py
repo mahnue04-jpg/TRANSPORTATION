@@ -361,6 +361,20 @@ def _cancel_flag(owner_id: str, session_id: str) -> threading.Event:
         return flag
 
 
+def _cancel_blocks_new_encode(session: dict[str, Any], owner_id: str, session_id: str) -> bool:
+    """Refuse a new encode when cancel is live. Clear leftover flags from a finished cancel."""
+    status = str(session.get("status") or "")
+    if status in {"cancelled", "paused"}:
+        return True
+    flag = _cancel_flag(owner_id, session_id)
+    if not flag.is_set():
+        return False
+    if status == "in_progress" or str(session.get("stage") or "") == "rendering":
+        return True
+    flag.clear()
+    return False
+
+
 def _file_artifact_basename(row: dict[str, Any]) -> str:
     return Path(str(row.get("path") or row.get("name") or row.get("filename") or "")).name
 
@@ -1271,8 +1285,12 @@ class CreativeDirector:
                     "message": "Preview and export still need a fresh approval. Use Approve, then continue.",
                 }
             if name in ACTION_REGISTRY and name not in {"retry", "back", "cancel", "pause"}:
+                owner_id = str(session.get("owner_id") or "")
+                session_id = str(session.get("id") or "")
+                if _cancel_flag(owner_id, session_id).is_set() and session.get("status") not in {"cancelled", "paused"}:
+                    return {"ok": True, "message": "Cancelled. Accepted files were kept."}
                 session["status"] = "active"
-                _cancel_flag(str(session.get("owner_id") or ""), str(session.get("id") or "")).clear()
+                _cancel_flag(owner_id, session_id).clear()
                 return self._dispatch(session, name, payload, request_id=request_id)
             return {"ok": True, "message": "Nothing to retry. Continue from the next step shown."}
         raise DirectorError("UNKNOWN_ACTION", "That Director action is not in the allowlist.")
@@ -1810,6 +1828,7 @@ class CreativeDirector:
         if not (_cancel_flag(owner_id, session_id).is_set() or session.get("status") == "cancelled"):
             return False
         session["status"] = "cancelled"
+        session["pending_full_length"] = False
         has_file = any(
             row.get("path") or row.get("name") or row.get("filename") for row in session.get("artifacts") or []
         )
@@ -1905,7 +1924,7 @@ class CreativeDirector:
                 )
             if session.get("category") != "movie":
                 raise DirectorError("NOT_READY", "Full-length export is only for a movie session.")
-            if session.get("status") in {"cancelled", "paused"} or _cancel_flag(owner_id, session_id).is_set():
+            if _cancel_blocks_new_encode(session, owner_id, session_id):
                 session["pending_full_length"] = False
                 session["updated_at"] = _now()
                 self.store.save(session)
@@ -1936,7 +1955,7 @@ class CreativeDirector:
                 )
             if session.get("stage") == "rendering" and session.get("status") == "in_progress":
                 return self.present(session)
-            if _cancel_flag(owner_id, session_id).is_set() or session.get("status") in {"cancelled", "paused"}:
+            if _cancel_blocks_new_encode(session, owner_id, session_id):
                 session["pending_full_length"] = False
                 session["updated_at"] = _now()
                 self.store.save(session)
@@ -2051,6 +2070,7 @@ class CreativeDirector:
         session["stage"] = "delivered"
         session["next_action"] = "download"
         session["status"] = "delivered"
+        _cancel_flag(str(session.get("owner_id") or ""), str(session.get("id") or "")).clear()
         return {
             "ok": True,
             "message": "Private download is ready. Nothing was published or posted.",
