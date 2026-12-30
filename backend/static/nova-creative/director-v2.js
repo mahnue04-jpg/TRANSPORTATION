@@ -219,6 +219,10 @@
     if (action === "update_plan") return "Update plan";
     if (action === "generate_script") return "Create script";
     if (action === "generate_storyboard") return "Create storyboard";
+    if (action === "revise_scene") return "Edit this scene";
+    if (action === "validate_missing") return "Add missing items";
+    if (action === "propose_soundtrack") return "Propose local soundtrack";
+    if (action === "poll_status") return "Refresh status";
     if (action === "resume") return "Continue saved project";
     if (!state || !state.id) return "Start a project";
     return "Continue";
@@ -667,6 +671,17 @@
       if (fileInput) fileInput.focus();
       setStatus("Import an original still, footage, or authorized audio below, then continue.");
       return Promise.resolve();
+    }
+    if (action === "revise_scene") {
+      var draft = ($("director-v2-input") && $("director-v2-input").value || "").trim();
+      payload.index = 1;
+      if (draft) {
+        payload.heading = draft.slice(0, 120);
+        payload.dialogue = draft.slice(0, 600);
+      } else {
+        payload.heading = (lastState && lastState.title) || "Revised scene";
+        payload.description = "Customer scene edit. Unrelated scenes stay as they are.";
+      }
     }
     return runAction(action, payload);
   }

@@ -714,6 +714,259 @@ def encode_motion_video(
     return probe
 
 
+def local_beat_times(wav: Path, seconds: float, *, min_cuts: int = 3, max_cuts: int = 8) -> list[float]:
+    """Approximate RMS peaks for music-video cuts. Not a licensed beat grid."""
+    duration = max(0.4, float(seconds))
+    count = max(min_cuts, min(max_cuts, int(duration // 2.5) or min_cuts))
+    fallback = [round(duration * index / count, 3) for index in range(count)]
+    try:
+        with wave.open(str(wav), "rb") as handle:
+            channels = max(1, handle.getnchannels())
+            width = handle.getsampwidth()
+            rate = handle.getframerate() or 24000
+            frames = handle.readframes(handle.getnframes())
+    except Exception:
+        return fallback
+    if width != 2 or not frames:
+        return fallback
+    sample_count = len(frames) // 2
+    values = array.array("h")
+    values.frombytes(frames[: sample_count * 2])
+    hop = max(1, int(rate * 0.12))
+    window = max(hop, int(rate * 0.24))
+    energies: list[tuple[float, float]] = []
+    index = 0
+    while index + window < len(values):
+        chunk = values[index : index + window]
+        if channels > 1:
+            mono = [
+                sum(chunk[pos : pos + channels]) / channels
+                for pos in range(0, len(chunk) - channels + 1, channels)
+            ]
+        else:
+            mono = list(chunk)
+        if mono:
+            rms = math.sqrt(sum(sample * sample for sample in mono) / len(mono))
+            energies.append((index / float(rate * channels), rms))
+        index += hop
+        if energies and energies[-1][0] >= duration:
+            break
+    if len(energies) < 4:
+        return fallback
+    mean = sum(item[1] for item in energies) / len(energies)
+    peaks: list[float] = [0.0]
+    for stamp, energy in energies:
+        if stamp < 0.45:
+            continue
+        if energy > mean * 1.28 and stamp - peaks[-1] >= 0.75:
+            peaks.append(round(stamp, 3))
+        if len(peaks) >= max_cuts:
+            break
+    if len(peaks) < min_cuts:
+        return fallback
+    return peaks[:max_cuts]
+
+
+def encode_imported_still_motion(
+    *,
+    work: Path,
+    output: Path,
+    seconds: float,
+    width: int,
+    height: int,
+    palette: tuple[tuple[int, int, int], tuple[int, int, int]],
+    title: str,
+    caption_fallback: str,
+    captions: list[tuple[float, float, str]],
+    characters: list[dict[str, Any]],
+    audio_path: Path | None,
+    cta: str = "",
+    fps: int | None = None,
+    imported_still: Path | None = None,
+    imported_background: Path | None = None,
+    imported_characters: list[Path] | None = None,
+    character_rig: Path | dict[str, Any] | None = None,
+    beat_times: list[float] | None = None,
+) -> dict[str, Any]:
+    """Per-shot imported still composite with wrap and optional illustrated rig overlay.
+
+    Not photoreal. Mouth motion follows timed caption windows, not phonemes.
+    """
+    from app.core.nova.creative_studio.director_library import draw_imported_frame, parse_character_rig
+
+    assert_fixture_is_original(title, cta, caption_fallback)
+    if output.exists():
+        output.unlink()
+    duration = float(seconds)
+    if not math.isfinite(duration) or duration <= 0:
+        raise DirectorMediaError("DURATION_INVALID", "Video duration must be positive.")
+    width = max(320, int(width) - int(width) % 2)
+    height = max(240, int(height) - int(height) % 2)
+    rate = int(fps or motion_fps(duration_seconds=duration))
+    beats = [float(item) for item in (beat_times or []) if float(item) >= 0]
+    shots = max(2, len(beats) if beats else _shot_count(duration))
+    shot_len = duration / shots
+    work.mkdir(parents=True, exist_ok=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    def _open(path: Path | None) -> Image.Image | None:
+        if path is None or not path.is_file():
+            return None
+        return Image.open(path).convert("RGB")
+
+    product_img = _open(imported_still)
+    background_img = _open(imported_background)
+    extra_imgs = [_open(path) for path in (imported_characters or [])]
+    extra_imgs = [image for image in extra_imgs if image is not None]
+    rig = None
+    if character_rig is not None:
+        try:
+            rig = parse_character_rig(character_rig)
+        except Exception:
+            rig = None
+    ffmpeg = _ffmpeg()
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-thread_queue_size",
+        "512",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+        f"{width}x{height}",
+        "-r",
+        str(rate),
+        "-i",
+        "-",
+    ]
+    if audio_path is not None:
+        cmd.extend(["-thread_queue_size", "512", "-i", str(audio_path)])
+    cmd.extend(
+        [
+            "-t",
+            f"{duration:.3f}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-pix_fmt",
+            "yuv420p",
+            "-g",
+            str(rate),
+            "-keyint_min",
+            str(rate),
+            "-movflags",
+            "+faststart",
+        ]
+    )
+    if audio_path is not None:
+        cmd.extend(["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k"])
+    else:
+        cmd.extend(["-an"])
+    cmd.append(str(output))
+    frames = max(1, int(round(duration * rate)))
+    log_path = output.with_suffix(".ffmpeg.log")
+    poster = work / "imported-poster.png"
+    with log_path.open("wb") as log_handle:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log_handle)
+        assert proc.stdin is not None
+        try:
+            for index in range(frames):
+                t = index / rate
+                if beats:
+                    shot_index = 0
+                    for mark_index, mark in enumerate(beats):
+                        if t >= mark:
+                            shot_index = mark_index
+                    shot_index = min(shot_index, shots - 1)
+                    start = beats[shot_index]
+                    end = beats[shot_index + 1] if shot_index + 1 < len(beats) else duration
+                    local_len = max(0.2, end - start)
+                    local = t - start
+                else:
+                    shot_index = min(shots - 1, int(t / shot_len) if shot_len > 0 else 0)
+                    local = t - shot_index * shot_len
+                    local_len = shot_len
+                fade = 1.0
+                edge = min(0.35, local_len * 0.18)
+                if local < edge:
+                    fade = local / edge
+                elif local > local_len - edge:
+                    fade = max(0.0, (local_len - local) / edge)
+                fade = max(0.55, min(1.0, fade))
+                speaking = any(start <= t < end for start, end, _text in captions)
+                mouth = (0.35 + 0.65 * abs(math.sin(t * 17.0))) if speaking else 0.08 + 0.08 * abs(math.sin(t * 3.0))
+                caption = _caption_at(captions, t, caption_fallback)
+                frame = draw_imported_frame(
+                    width=width,
+                    height=height,
+                    title=title,
+                    caption=caption,
+                    cta=cta,
+                    product=product_img,
+                    background=background_img,
+                    character_stills=extra_imgs,
+                    palette=palette,
+                    shot_index=shot_index,
+                    shot_count=shots,
+                    t=t,
+                    mouth=mouth,
+                    rig=rig,
+                    characters=characters,
+                )
+                if index == 0:
+                    frame.save(poster, format="PNG")
+                if fade < 0.999:
+                    overlay = Image.new("RGB", (width, height), (8, 8, 8))
+                    frame = Image.blend(overlay, frame, fade)
+                try:
+                    proc.stdin.write(frame.tobytes())
+                except BrokenPipeError as exc:
+                    raise DirectorMediaError("ENCODE_FAILED", "ffmpeg closed the imported-frame pipe early") from exc
+            proc.stdin.close()
+            proc.wait(timeout=max(90, int(duration * 4) + 90))
+        except Exception:
+            try:
+                if proc.stdin:
+                    proc.stdin.close()
+            except Exception:
+                pass
+            proc.kill()
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                pass
+            raise
+    if proc.returncode != 0 or not output.is_file():
+        detail = log_path.read_text(encoding="utf-8", errors="replace")[-800:] if log_path.is_file() else ""
+        raise DirectorMediaError("ENCODE_FAILED", detail or "ffmpeg imported still motion encode failed")
+    try:
+        log_path.unlink()
+    except OSError:
+        pass
+    probe = probe_media(output)
+    probe.update(
+        {
+            "ok": True,
+            "render_mode": "imported_still_composite",
+            "genuine_photoreal_motion": False,
+            "lip_sync": False,
+            "mouth_cues": "timed_caption_windows_and_oscillation",
+            "illustrated_original": True,
+            "paid_provider_charges": False,
+            "shot_count": shots,
+            "fps": rate,
+            "rig_applied": bool(rig),
+            "beat_cuts": bool(beats),
+        }
+    )
+    return probe
+
+
 def extract_frame(video: Path, dest: Path, *, seconds: float) -> Path:
     ffmpeg = _ffmpeg()
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -798,6 +1051,9 @@ def assemble_talking_clip(
     imported_audio: Path | None = None,
     imported_footage: Path | None = None,
     imported_narration: Path | None = None,
+    imported_background: Path | None = None,
+    imported_characters: list[Path] | None = None,
+    character_rig: Path | None = None,
     skip_speech: bool = False,
     quality_class: str = "draft_placeholder",
 ) -> dict[str, Any]:
@@ -871,29 +1127,28 @@ def assemble_talking_clip(
         encoded["dialogue_lines"] = list(dialogue)
         return encoded
     if imported_still is not None and imported_still.is_file():
-        from app.core.nova.creative_studio.director_library import compose_imported_poster
-        from app.core.nova.creative_studio.director_media import encode_still_video
-
-        poster = work / "imported-poster.png"
-        compose_imported_poster(
-            poster,
-            width=width,
-            height=height,
-            title=title,
-            caption=(captions[0][2] if captions else title),
-            cta=cta,
-            product=imported_still,
-            palette=palette,
-        )
-        encoded = encode_still_video(
-            image_path=poster,
-            audio_path=audio,
+        beats = None
+        if skip_speech and imported_audio is not None and imported_audio.is_file():
+            beats = local_beat_times(audio, seconds)
+        encoded = encode_imported_still_motion(
+            work=work,
             output=output,
             seconds=seconds,
             width=width,
             height=height,
-            fps=fps or 12,
-            replace=True,
+            palette=palette,
+            title=title,
+            caption_fallback=(captions[0][2] if captions else title),
+            captions=captions,
+            characters=characters,
+            audio_path=audio,
+            cta=cta,
+            fps=fps,
+            imported_still=imported_still,
+            imported_background=imported_background,
+            imported_characters=imported_characters,
+            character_rig=character_rig,
+            beat_times=beats,
         )
         encoded["narration"] = bool(speech.get("narration"))
         encoded["narration_engine"] = speech.get("engine") or ("imported_audio" if imported_audio is not None else None)
@@ -903,6 +1158,7 @@ def assemble_talking_clip(
         encoded["dialogue_lines"] = list(dialogue)
         encoded["genuine_photoreal_motion"] = False
         encoded["lip_sync"] = False
+        encoded["mouth_cues"] = "timed_caption_windows_and_oscillation"
         return encoded
     encoded = encode_motion_video(
         output=output,

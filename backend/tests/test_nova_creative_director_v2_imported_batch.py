@@ -251,11 +251,11 @@ def test_imported_customer_flow_all_categories(tmp_path: Path):
     story_lib = director.get_session("owner-a", report["categories"]["childrens_story"]["session_id"])["library"]
     assert any(row.get("role") == "character_rig" for row in story_lib)
     report["unsupported"] = [
-        "character_rig JSON is stored and owner-scoped but does not drive animation",
-        "phoneme lip-sync is not implemented",
+        "character_rig JSON drives illustrated puppet overlay in imported shots; not photoreal skeletal animation",
+        "phoneme lip-sync is not implemented; mouth uses timed caption windows (approximate)",
         "cinematic photoreal motion is not implemented",
-        "full 30-minute customer-quality movie is pending; A06 puppet-keyframe evidence reused",
-        "composition-quality soundtrack generation is unavailable at $0 incremental",
+        "full 30-minute customer-quality movie is pending unless a later $0-capacity pass is confirmed",
+        "composition-quality soundtrack generation is unavailable at $0 incremental; WAV/MP3 export uses imported or local synthetic audio",
     ]
     (evidence_root / "imported-batch-report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     assert report["categories"]["original_soundtrack"]["files"]

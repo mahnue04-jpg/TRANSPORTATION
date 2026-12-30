@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -316,6 +318,19 @@ def _clip_imported_kwargs(session: dict[str, Any]) -> dict[str, Any]:
     kwargs: dict[str, Any] = {"quality_class": imported_quality_class(session), "skip_speech": skip_speech}
     if still is not None:
         kwargs["imported_still"] = still
+    extras = []
+    for role in ("character", "presenter"):
+        path = bundle.get(role)
+        if path is not None and path != still:
+            extras.append(path)
+    if extras:
+        kwargs["imported_characters"] = extras
+    background = bundle.get("background")
+    if background is not None and background != still:
+        kwargs["imported_background"] = background
+    rig = bundle.get("character_rig")
+    if rig is not None:
+        kwargs["character_rig"] = rig
     if score is not None:
         kwargs["imported_audio"] = score
     elif skip_speech and voice is not None:
@@ -522,14 +537,20 @@ def _render_music_video(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         **_clip_imported_kwargs(session),
     )
     rights = work / "A04-rights.json"
+    imported = _clip_imported_kwargs(session)
+    beats = probe.get("shot_count")
     rights.write_text(
         json.dumps(
             {
                 "title": fx["title"],
-                "original_music": True,
+                "original_music": not bool(imported.get("imported_audio")),
+                "imported_original_audio": bool(imported.get("imported_audio")),
                 "licensed_catalog": False,
                 "sample_library": False,
                 "paid_provider_charges": False,
+                "beat_cuts": bool(probe.get("beat_cuts")),
+                "shot_count": beats,
+                "sync_claim": "approximate_rms_or_equal_cuts",
             },
             indent=2,
         ),
@@ -540,7 +561,7 @@ def _render_music_video(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         "message": _quality_note(
             session,
             "Original music video preview assembled with timed puppet motion against an original score. Draft placeholder. Not a licensed catalog.",
-            "Music video preview muxed from an imported original authorized track. User-imported audio. Not a licensed catalog. Not cinematic photoreal.",
+            "Music video preview muxed from an imported original authorized track with approximate RMS or equal cuts. User-imported audio. Not a licensed catalog. Not cinematic photoreal. Sync is approximate.",
         ),
         "acceptance_id": "A04",
         "artifacts": [_artifact("video", video, probe), _artifact("rights", rights)],
@@ -574,6 +595,38 @@ def _render_soundtrack(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         fit_wav_duration(imported["imported_audio"], audio, seconds=seconds)
     else:
         info = write_score_wav(audio, seconds=seconds, mood=fx["mood"], genre=fx["genre"])
+    faded = work / "A05-copper-rail-platform-faded.wav"
+    mp3 = work / "A05-copper-rail-platform.mp3"
+    fade_out_start = max(0.2, float(seconds) - 0.55)
+    fade_cmd = [
+        shutil.which("ffmpeg") or "ffmpeg",
+        "-y",
+        "-i",
+        str(audio),
+        "-af",
+        f"afade=t=in:st=0:d=0.35,afade=t=out:st={fade_out_start:.3f}:d=0.5",
+        "-ar",
+        "48000",
+        str(faded),
+    ]
+    fade_run = subprocess.run(fade_cmd, check=False, capture_output=True, text=True, timeout=60)
+    if fade_run.returncode == 0 and faded.is_file() and faded.stat().st_size > 200:
+        faded.replace(audio)
+        info["fade"] = True
+    mp3_cmd = [
+        shutil.which("ffmpeg") or "ffmpeg",
+        "-y",
+        "-i",
+        str(audio),
+        "-codec:a",
+        "libmp3lame",
+        "-q:a",
+        "4",
+        str(mp3),
+    ]
+    mp3_run = subprocess.run(mp3_cmd, check=False, capture_output=True, text=True, timeout=60)
+    mp3_ok = mp3_run.returncode == 0 and mp3.is_file() and mp3.stat().st_size > 200
+    info["output_mp3"] = str(mp3) if mp3_ok else ""
     peak = wav_peak_ratio(audio)
     rights = work / "A05-rights.json"
     rights.write_text(
@@ -585,6 +638,9 @@ def _render_soundtrack(work: Path, session: dict[str, Any]) -> dict[str, Any]:
                 "sample_library_used": False,
                 "paid_provider_charges": False,
                 "peak_ratio": peak,
+                "wav": True,
+                "mp3": mp3_ok,
+                "composition_quality_generation": False,
             },
             indent=2,
         ),
@@ -592,15 +648,20 @@ def _render_soundtrack(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     )
     probe = probe_media(audio)
     clipped = peak >= 0.99
+    artifacts = [_artifact("audio", audio, {**probe, **info, "peak_ratio": peak}), _artifact("rights", rights)]
+    if mp3_ok:
+        artifacts.append(_artifact("audio", mp3, {"codec": "mp3", "container": "mp3"}))
     return {
         "ok": not clipped,
         "message": _quality_note(
             session,
             "Original soundtrack WAV written and assigned to this isolated project. Local synthetic score. Not a licensed catalog.",
-            "Imported original authorized audio exported as WAV for this isolated project. User-imported track. Composition-quality generation is unavailable at $0 incremental.",
+            "Imported original authorized audio exported as WAV"
+            + (" and MP3" if mp3_ok else "")
+            + " for this isolated project. User-imported track. Composition-quality generation is unavailable at $0 incremental.",
         ),
         "acceptance_id": "A05",
-        "artifacts": [_artifact("audio", audio, {**probe, **info, "peak_ratio": peak}), _artifact("rights", rights)],
+        "artifacts": artifacts,
         "quality": {
             "clipping": clipped,
             "duration_target": fx["seconds"],
@@ -626,6 +687,9 @@ def _render_movie(work: Path, session: dict[str, Any], *, longform_seconds: floa
         imported_audio=imported.get("imported_audio"),
         imported_footage=imported.get("imported_footage"),
         imported_narration=imported.get("imported_narration"),
+        imported_background=imported.get("imported_background"),
+        imported_characters=imported.get("imported_characters"),
+        character_rig=imported.get("character_rig"),
         quality_class=imported.get("quality_class") or "draft_placeholder",
     )
     output = Path(result["output"]["path"])

@@ -111,6 +111,9 @@ def render_or_resume_longform(
     imported_audio: Path | None = None,
     imported_footage: Path | None = None,
     imported_narration: Path | None = None,
+    imported_background: Path | None = None,
+    imported_characters: list[Path] | None = None,
+    character_rig: Path | None = None,
     quality_class: str = "draft_placeholder",
 ) -> dict[str, Any]:
     assert_fixture_is_original(title, json_safe(characters))
@@ -194,6 +197,9 @@ def render_or_resume_longform(
             imported_audio=imported_audio,
             imported_footage=imported_footage,
             imported_narration=imported_narration,
+            imported_background=imported_background,
+            imported_characters=imported_characters,
+            character_rig=character_rig,
             quality_class=quality_class,
         )
         if abs(float(encoded.get("duration_seconds") or 0) - spec["duration_seconds"]) > 2.0:

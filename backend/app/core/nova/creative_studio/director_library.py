@@ -7,6 +7,7 @@ Never calls get_service, SessionLocal, or shared Creative media roots.
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,6 @@ from PIL import Image, ImageDraw
 from app.core.nova.creative_studio.director_isolated import isolated_media_root, isolated_session_root
 from app.core.nova.creative_studio.director_media import (
     DirectorMediaError,
-    encode_still_video,
     load_font,
     probe_media,
     sha256_file,
@@ -217,13 +217,11 @@ def ingest_bytes(
         extra_text=f"{filename} {name} {session.get('prompt') or ''}",
         operation="director_library_ingest",
     )
+    parsed_rig = None
     if spec["kind"] == "image":
         _verify_image(data)
     elif spec["kind"] == "json":
-        try:
-            json.loads(data.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            _director_error("INVALID_RIG", "Character rig JSON could not be read.")
+        parsed_rig = parse_character_rig(data)
     asset_id = new_id("clib")
     dest = library_dir(session) / f"{asset_id}_{name}"
     dest.write_bytes(data)
@@ -244,6 +242,8 @@ def ingest_bytes(
         "owner_id": session.get("owner_id"),
         "session_id": session.get("id"),
     }
+    if parsed_rig is not None:
+        row["rig"] = parsed_rig
     existing = [item for item in library_rows(session) if str(item.get("role") or "") != chosen]
     existing.append(row)
     session["library"] = existing
@@ -404,6 +404,173 @@ def write_fictional_footage(path: Path, *, still: Path, seconds: float = 1.2) ->
     return path
 
 
+ALLOWED_RIG_JOINTS = ("head", "torso", "arm_l", "arm_r", "leg_l", "leg_r", "mouth")
+
+
+def parse_character_rig(data: bytes | dict[str, Any] | Path) -> dict[str, Any]:
+    """Validate an isolated fictional rig. Not Magical Forest. Not a photoreal skeleton."""
+    payload: dict[str, Any]
+    if isinstance(data, Path):
+        try:
+            payload = json.loads(data.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            _director_error("INVALID_RIG", "Character rig JSON could not be read.")
+    elif isinstance(data, (bytes, bytearray)):
+        try:
+            payload = json.loads(bytes(data).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            _director_error("INVALID_RIG", "Character rig JSON could not be read.")
+    elif isinstance(data, dict):
+        payload = data
+    else:
+        _director_error("INVALID_RIG", "Character rig JSON could not be read.")
+    if not isinstance(payload, dict):
+        _director_error("INVALID_RIG", "Character rig JSON must be an object with joints.")
+    name = str(payload.get("name") or payload.get("character") or "Cast").strip()[:40]
+    raw_joints = payload.get("joints")
+    if not isinstance(raw_joints, list) or not raw_joints:
+        _director_error("INVALID_RIG", "Character rig needs a joints list such as head, torso, arm_l, arm_r, leg_l, leg_r, mouth.")
+    joints = []
+    for item in raw_joints:
+        token = str(item or "").strip().lower().replace("-", "_")
+        if token in ALLOWED_RIG_JOINTS and token not in joints:
+            joints.append(token)
+    if not joints:
+        _director_error("INVALID_RIG", "Character rig joints must include at least one of head, torso, arm_l, arm_r, leg_l, leg_r, mouth.")
+    return {
+        "name": name,
+        "joints": joints,
+        "applied": True,
+        "lip_sync": False,
+        "mouth_cues": "timed_scene_windows",
+    }
+
+
+def draw_imported_frame(
+    *,
+    width: int,
+    height: int,
+    title: str,
+    caption: str,
+    cta: str = "",
+    product: Image.Image | None = None,
+    background: Image.Image | None = None,
+    character_stills: list[Image.Image] | None = None,
+    palette: tuple[tuple[int, int, int], tuple[int, int, int]] = ((24, 48, 72), (196, 140, 64)),
+    shot_index: int = 0,
+    shot_count: int = 1,
+    t: float = 0.0,
+    mouth: float = 0.08,
+    rig: dict[str, Any] | None = None,
+    characters: list[dict[str, Any]] | None = None,
+) -> Image.Image:
+    """Composite imported stills with measured wrap. Not photoreal. Not Magical Forest."""
+    from app.core.nova.creative_studio.director_motion import (
+        _draw_character,
+        text_line_step,
+        wrap_text_to_width,
+    )
+
+    assert_fixture_is_original(title, caption, cta)
+    width = max(320, int(width) - int(width) % 2)
+    height = max(240, int(height) - int(height) % 2)
+    canvas = Image.new("RGB", (width, height), palette[0])
+    draw = ImageDraw.Draw(canvas)
+    pan = int(18 * math.sin(t * 0.45 + shot_index))
+    for y in range(height):
+        mix = y / max(1, height - 1)
+        color = tuple(int(palette[0][i] * (1 - mix) + palette[1][i] * mix) for i in range(3))
+        draw.line((0, y, width, y), fill=color)
+    if background is not None:
+        bg = background.convert("RGB")
+        bg.thumbnail((width, height), Image.Resampling.LANCZOS)
+        canvas.paste(bg, ((width - bg.size[0]) // 2 + pan // 2, (height - bg.size[1]) // 2))
+    hero = product
+    extras = list(character_stills or [])
+    if hero is None and extras:
+        hero = extras[0]
+        extras = extras[1:]
+    if hero is not None:
+        still = hero.convert("RGB")
+        box_w = int(width * 0.72)
+        box_h = int(height * 0.52)
+        still.thumbnail((box_w, box_h), Image.Resampling.LANCZOS)
+        hero_x = (width - still.size[0]) // 2 + pan
+        hero_y = int(height * 0.18) + int(6 * math.sin(t * 0.9 + shot_index))
+        canvas.paste(still, (hero_x, hero_y))
+    for index, extra in enumerate(extras[:3]):
+        chip = extra.convert("RGB")
+        chip.thumbnail((int(width * 0.18), int(height * 0.18)), Image.Resampling.LANCZOS)
+        canvas.paste(chip, (24 + index * (chip.size[0] + 12), int(height * 0.56)))
+    if rig:
+        from app.core.nova.creative_studio.director_motion import visible_cast
+
+        cast, _extras = visible_cast(characters or [{"name": rig.get("name") or "Cast", "color": (216, 140, 88)}])
+        n = max(1, len(cast))
+        ground_y = int(height * 0.70)
+        interacting = n >= 2 and (shot_index % 2 == 1)
+        for index, character in enumerate(cast):
+            color = character.get("color") or (88, 140, 168)
+            if not (isinstance(color, (list, tuple)) and len(color) == 3):
+                color = (88, 140, 168)
+            lane = (index + 1) / (n + 1)
+            travel = math.sin(t * 0.7 + index) * 0.08
+            cx = int(width * (lane + travel)) + pan
+            cy = ground_y
+            scale = int(min(width, height) * (0.08 if height > width else 0.10))
+            facing = 1 if travel >= 0 else -1
+            speaker = index == shot_index % n
+            _draw_character(
+                draw,
+                cx=cx,
+                cy=cy,
+                scale=scale,
+                color=tuple(int(c) for c in color),
+                t=t + index * 0.37,
+                mouth=mouth if speaker else mouth * 0.25,
+                facing=facing,
+                interacting=interacting,
+            )
+    margin = max(14, width // 36)
+    usable = max(40, width - margin * 2 - 4)
+
+    def _fit(text: str, start: int, minimum: int, rows: int) -> tuple[Any, list[str]]:
+        size = start
+        font = load_font(size)
+        lines = wrap_text_to_width(draw, text, font, usable, rows)
+        while size > minimum and any("…" in line for line in lines):
+            size -= 1
+            font = load_font(size)
+            lines = wrap_text_to_width(draw, text, font, usable, rows)
+        if any("…" in line for line in lines) and rows < 3:
+            return _fit(text, start, minimum, 3)
+        return font, lines
+
+    title_font, title_lines = _fit(title, max(15, min(28, height // 22)), 13, 2)
+    cap_font, cap_lines = _fit(caption, max(13, min(24, height // 24)), 12, 2)
+    cta_font, cta_lines = _fit(cta, max(12, min(20, height // 28)), 11, 2) if cta else (load_font(12), [])
+    title_h = text_line_step(draw, title_font, minimum=max(18, height // 28))
+    cap_h = text_line_step(draw, cap_font, minimum=max(18, height // 30))
+    bar_h = 10 + len(title_lines) * title_h + 10
+    bar_h = max(bar_h, 56)
+    draw.rectangle((0, 0, width, bar_h), fill=(16, 14, 12))
+    y = 8
+    for line in title_lines:
+        draw.text((margin, y), line, fill=(250, 248, 242), font=title_font)
+        y += title_h
+    footer_h = 10 + (len(cap_lines) + len(cta_lines)) * cap_h + 8
+    cap_top = max(bar_h + 8, height - footer_h)
+    draw.rectangle((0, cap_top, width, height), fill=(16, 14, 12))
+    y = cap_top + 6
+    for line in cap_lines:
+        draw.text((margin, y), line, fill=(250, 248, 242), font=cap_font)
+        y += cap_h
+    for line in cta_lines:
+        draw.text((margin, y), line, fill=(244, 213, 141), font=cta_font)
+        y += cap_h
+    return canvas
+
+
 def compose_imported_poster(
     output: Path,
     *,
@@ -416,45 +583,26 @@ def compose_imported_poster(
     background: Path | None = None,
     characters: list[Path] | None = None,
     palette: tuple[tuple[int, int, int], tuple[int, int, int]] = ((24, 48, 72), (196, 140, 64)),
+    shot_index: int = 0,
+    rig: dict[str, Any] | None = None,
 ) -> Path:
-    assert_fixture_is_original(title, caption, cta)
     output.parent.mkdir(parents=True, exist_ok=True)
-    canvas = Image.new("RGB", (width, height), palette[0])
-    draw = ImageDraw.Draw(canvas)
-    for y in range(height):
-        mix = y / max(1, height - 1)
-        color = tuple(int(palette[0][i] * (1 - mix) + palette[1][i] * mix) for i in range(3))
-        draw.line((0, y, width, y), fill=color)
-    if background and background.is_file():
-        bg = Image.open(background).convert("RGB")
-        bg.thumbnail((width, height), Image.Resampling.LANCZOS)
-        canvas.paste(bg, ((width - bg.size[0]) // 2, (height - bg.size[1]) // 2))
-    hero = product if product and product.is_file() else None
-    if hero is None:
-        for char in characters or []:
-            if char.is_file():
-                hero = char
-                break
-    if hero is not None:
-        still = Image.open(hero).convert("RGB")
-        box_w = int(width * 0.72)
-        box_h = int(height * 0.58)
-        still.thumbnail((box_w, box_h), Image.Resampling.LANCZOS)
-        canvas.paste(still, ((width - still.size[0]) // 2, int(height * 0.16)))
-    extras = [path for path in (characters or []) if path.is_file() and path != hero][:3]
-    for index, extra in enumerate(extras):
-        chip = Image.open(extra).convert("RGB")
-        chip.thumbnail((int(width * 0.18), int(height * 0.18)), Image.Resampling.LANCZOS)
-        canvas.paste(chip, (24 + index * (chip.size[0] + 12), int(height * 0.58)))
-    title_font = load_font(max(20, min(width, height) // 16))
-    cap_font = load_font(max(16, min(width, height) // 22))
-    bar_top = int(height * 0.76)
-    draw.rectangle((0, 0, width, int(height * 0.14)), fill=(16, 14, 12))
-    draw.rectangle((0, bar_top, width, height), fill=(16, 14, 12))
-    draw.text((24, 16), title[:48], fill=(250, 248, 242), font=title_font)
-    draw.text((24, bar_top + 10), caption[:90], fill=(250, 248, 242), font=cap_font)
-    if cta:
-        draw.text((24, bar_top + 10 + max(26, height // 22)), cta[:70], fill=(244, 213, 141), font=cap_font)
+    product_img = Image.open(product).convert("RGB") if product and product.is_file() else None
+    background_img = Image.open(background).convert("RGB") if background and background.is_file() else None
+    char_imgs = [Image.open(path).convert("RGB") for path in (characters or []) if path.is_file()]
+    canvas = draw_imported_frame(
+        width=width,
+        height=height,
+        title=title,
+        caption=caption,
+        cta=cta,
+        product=product_img,
+        background=background_img,
+        character_stills=char_imgs,
+        palette=palette,
+        shot_index=shot_index,
+        rig=rig,
+    )
     canvas.save(output, format="PNG")
     return output
 
