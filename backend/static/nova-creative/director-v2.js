@@ -522,13 +522,13 @@
   }
   function movieFullLengthPayload() {
     if (!pendingFullLength || !lastState || lastState.category !== "movie") return {};
-    setStatus("Full-length movie export requested. Continue retries it. Cancel drops it.");
+    setStatus("Full-length movie export requested. Continue or Retry retries it. Cancel drops it.");
     return { full_length: true };
   }
   async function runAction(action, payload) {
     var generation = requestGeneration;
     payload = payload || {};
-    if (action === "cancel" || action === "pause" || action === "back") {
+    if (action === "cancel" || action === "pause" || action === "back" || action === "start_local_preview") {
       pendingFullLength = false;
     }
     await ensureSession(generation);
@@ -649,6 +649,7 @@
   }
   function continueFromState() {
     var action = nextActionOf(lastState);
+    if (action !== "export_deliverable") pendingFullLength = false;
     if (!action || action === "choose_category") {
       if (!selectedCategory()) {
         setStatus("Choose what you want to make, then continue.");
@@ -668,7 +669,7 @@
       if ((lastState && lastState.stage) === "approved_render") {
         return runAction("start_local_preview", {});
       }
-      return runAction("export_deliverable", movieFullLengthPayload());
+      return runAction("export_deliverable", {});
     }
     if (action === "resume" || action === "poll_status") {
       schedulePoll();
@@ -696,7 +697,7 @@
       }
       if (pendingFullLength) {
         payload.full_length = true;
-        setStatus("Full-length movie export requested. Continue retries it. Cancel drops it.");
+        setStatus("Full-length movie export requested. Continue or Retry retries it. Cancel drops it.");
       }
     }
     if (action === "revise_scene") {
@@ -735,7 +736,7 @@
       }
       var message = err.message || "Director request failed.";
       if (pendingFullLength) {
-        message += " Full-length movie export is still requested. Continue retries it. Cancel drops it.";
+        message += " Full-length movie export is still requested. Continue or Retry retries it. Cancel drops it.";
       }
       setStatus(message);
       if ($("director-v2-retry") && (!err || err.status !== 401)) {
@@ -798,7 +799,10 @@
       withStatus(function () { return runAction("back", {}); });
     });
     if ($("director-v2-retry")) $("director-v2-retry").addEventListener("click", function () {
-      withStatus(function () { return runAction("retry", {}); });
+      withStatus(function () {
+        if (pendingFullLength) return runAction("export_deliverable", movieFullLengthPayload());
+        return runAction("retry", {});
+      });
     });
     if ($("director-v2-cancel")) $("director-v2-cancel").addEventListener("click", function () {
       bumpGeneration();
