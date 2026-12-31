@@ -217,3 +217,17 @@ Exact later steps:
 ## 11. Next safe action
 
 Independent owner review of this branch and the `/tmp` artifacts. **Do not** merge, deploy, enable paid generation, or test family productions until that review. If authorized next, run a watched 90s Harbor Tide Lesson encode locally with `NOVA_CREATIVE_DIRECTOR_ACCEPTANCE_SECONDS` unset, still on this review branch, still with Release STOP on.
+
+## 12. Bugbot follow-up (review branch only)
+
+PR #757 Bugbot on `da24a370` found five issues. Autofix was **not** used (spend limit). Fixes landed on this same authorized review branch with `[skip ci]`. No merge, deploy, or extra spend.
+
+| Severity | Finding | Fix |
+|---|---|---|
+| High | `rehearsal_rollback` joined caller `rehearsal_id` and deleted without a folder bound or auth gate | `rehearsal_folder()` requires `rehearsal_[12 hex]` + owner id, resolves inside the owner rehearsal root, and rollback now requires the rehearsal authorization env |
+| Low | Speaker names longer than 25 characters were reassigned | Caption parse accepts up to 80 characters and keeps an attributed `Name: line` even if it misses the regex; mouth matching uses the same parse |
+| Medium | `_guess_category` mapped any `lesson` substring to `childrens_story` before commercial/movie | Removed the `lesson` needle; `educational cartoon` still maps to children's story |
+| Low | Imported-still encode omitted `voice_kind` | All three encode branches now set `voice_kind` via `voice_kind_label` |
+| Medium | Reserved title bar could be shorter than the painted wrap | Motion and imported-still frames measure wrap first, then place cast slots using that bar height |
+
+Regression tests: path-traversal rollback, unauthorized rollback, long speaker names, commercial+lesson category, voice_kind on imported still, heads vs painted title bar.

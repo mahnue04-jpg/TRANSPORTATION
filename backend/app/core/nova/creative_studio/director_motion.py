@@ -35,7 +35,7 @@ from app.core.nova.creative_studio.director_protect import assert_fixture_is_ori
 
 MOTION_VISIBLE_CAST = 6
 _DEFAULT_CAST = [{"name": "Cast", "color": (80, 120, 160)}]
-_SPEAKER_CAPTION_RE = re.compile(r"^([A-Za-z][A-Za-z0-9 .'-]{0,24}):\s+(.+)$")
+_SPEAKER_CAPTION_RE = re.compile(r"^([A-Za-z][A-Za-z0-9 .'-]{0,79}):\s+(.+)$")
 
 
 def visible_cast(characters: list[dict[str, Any]] | None, *, planned_count: int | None = None) -> tuple[list[dict[str, Any]], int]:
@@ -185,9 +185,23 @@ def parse_spoken_caption(text: str) -> tuple[str | None, str]:
     """Split 'Name: line' captions. Unattributed text is returned unchanged."""
     raw = " ".join(str(text or "").split())
     match = _SPEAKER_CAPTION_RE.match(raw)
-    if not match:
-        return None, raw
-    return match.group(1).strip(), match.group(2).strip()
+    if match:
+        return match.group(1).strip(), match.group(2).strip()
+    if ": " in raw:
+        prefix, rest = raw.split(": ", 1)
+        if prefix[:1].isalpha() and rest.strip():
+            return prefix.strip()[:80], rest.strip()
+    return None, raw
+
+
+def voice_kind_label(speech: dict[str, Any] | None) -> str:
+    """Label recorded vocals, synthetic narration, or instrumental-only mixes. Never singing."""
+    payload = speech or {}
+    if payload.get("engine") == "imported_audio":
+        return "imported_recorded"
+    if payload.get("ok"):
+        return "synthetic_narration"
+    return "instrumental_only"
 
 
 def format_spoken_caption(speaker: str | None, line: str) -> str:
@@ -642,6 +656,40 @@ def draw_motion_frame(
     draw = ImageDraw.Draw(image)
     pan = int(22 * math.sin(t * 0.45 + shot_index))
     cam_y = int(10 * math.sin(t * 0.31 + shot_index * 0.7))
+    cast, extras = visible_cast(characters)
+    n = max(1, len(cast))
+    interacting = n >= 2 and (shot_index % 2 == 1)
+    caption_speaker = speaker_index_for_caption(caption, cast)
+    relative = [_number_height(character.get("relative_height"), 1.0) for character in cast]
+    margin = max(14, width // 36)
+    usable = max(40, width - margin * 2 - 4)
+    title_font = _font(max(15, min(28, height // 22)))
+    shot_font = _font(max(12, height // 30))
+    extras_font = _font(max(12, height // 32))
+    cap_font = _font(max(13, min(24, height // 24)))
+    cta_font = _font(max(12, min(20, height // 28)))
+    title_lines = wrap_text_to_width(draw, title, title_font, usable, 2)
+    shot_lines = wrap_text_to_width(
+        draw,
+        f"Shot {shot_index + 1}/{shot_count} · original puppet keyframes",
+        shot_font,
+        usable,
+        2,
+    )
+    extras_line = extras_overlay_text(extras, width=width)
+    extras_lines = wrap_text_to_width(draw, extras_line, extras_font, usable, 1) if extras_line else []
+    title_h = text_line_step(draw, title_font, minimum=max(18, height // 28))
+    shot_h = text_line_step(draw, shot_font, minimum=max(16, height // 32))
+    extras_h = text_line_step(draw, extras_font, minimum=max(16, height // 36))
+    bar_h = 10 + len(title_lines) * title_h + len(shot_lines) * shot_h + len(extras_lines) * extras_h + 10
+    bar_h = max(bar_h, 64)
+    cap_lines = wrap_text_to_width(draw, caption, cap_font, usable, 2)
+    cta_lines = wrap_text_to_width(draw, cta, cta_font, usable, 2) if cta else []
+    cap_line_h = text_line_step(draw, cap_font, minimum=max(18, height // 30))
+    cap_h = 10 + (len(cap_lines) + len(cta_lines)) * cap_line_h + 8
+    cap_top = max(bar_h + 8, height - cap_h)
+    caption_bar = height - cap_top
+    slots = safe_cast_slots(n, width=width, height=height, title_bar=bar_h, caption_bar=caption_bar, relative_heights=relative)
     sun_x = int(width * (0.15 + 0.7 * (t / max(duration, 0.1)))) + pan
     sun_y = int(height * 0.18) + cam_y
     sun_r = max(18, min(width, height) // 14)
@@ -654,15 +702,6 @@ def draw_motion_frame(
             [(bx, ground_y), (bx + 36, ground_y - 70 - (i % 3) * 12), (bx + 72, ground_y)],
             fill=_blend(sky_b, (30, 48, 40), 0.4),
         )
-    cast, extras = visible_cast(characters)
-    n = max(1, len(cast))
-    interacting = n >= 2 and (shot_index % 2 == 1)
-    caption_speaker = speaker_index_for_caption(caption, cast)
-    relative = [_number_height(character.get("relative_height"), 1.0) for character in cast]
-    # Reserve bars before placing bodies so feet and faces stay in the live picture.
-    title_bar = max(56, int(height * 0.16))
-    caption_bar = max(36, int(height * 0.16))
-    slots = safe_cast_slots(n, width=width, height=height, title_bar=title_bar, caption_bar=caption_bar, relative_heights=relative)
     for index, character in enumerate(cast):
         color = _rgb(character.get("color"), (80, 120, 160))
         slot = slots[index]
@@ -689,28 +728,6 @@ def draw_motion_frame(
         draw.text((max(8, cx - scale), name_y), name, fill=(250, 248, 242), font=_font(max(11, height // 34)))
     if re.search(r"\blamp\b", title, flags=re.IGNORECASE):
         _draw_lamp(draw, width=width, ground_y=ground_y, t=t, pan=pan, cam_y=cam_y)
-    margin = max(14, width // 36)
-    usable = max(40, width - margin * 2 - 4)
-    title_font = _font(max(15, min(28, height // 22)))
-    shot_font = _font(max(12, height // 30))
-    extras_font = _font(max(12, height // 32))
-    cap_font = _font(max(13, min(24, height // 24)))
-    cta_font = _font(max(12, min(20, height // 28)))
-    title_lines = wrap_text_to_width(draw, title, title_font, usable, 2)
-    shot_lines = wrap_text_to_width(
-        draw,
-        f"Shot {shot_index + 1}/{shot_count} · original puppet keyframes",
-        shot_font,
-        usable,
-        2,
-    )
-    extras_line = extras_overlay_text(extras, width=width)
-    extras_lines = wrap_text_to_width(draw, extras_line, extras_font, usable, 1) if extras_line else []
-    title_h = text_line_step(draw, title_font, minimum=max(18, height // 28))
-    shot_h = text_line_step(draw, shot_font, minimum=max(16, height // 32))
-    extras_h = text_line_step(draw, extras_font, minimum=max(16, height // 36))
-    bar_h = 10 + len(title_lines) * title_h + len(shot_lines) * shot_h + len(extras_lines) * extras_h + 10
-    bar_h = max(bar_h, 64)
     draw.rectangle((0, 0, width, bar_h), fill=(16, 14, 12))
     y = 8
     for line in title_lines:
@@ -1381,7 +1398,7 @@ def assemble_talking_clip(
         encoded["lip_sync"] = False
         encoded["phoneme_accurate"] = False
         encoded["caption_source"] = "timed_speech_cues"
-        encoded["voice_kind"] = "imported_recorded" if speech.get("engine") == "imported_audio" else ("synthetic_narration" if speech.get("ok") else "instrumental_only")
+        encoded["voice_kind"] = voice_kind_label(speech)
         return encoded
     if imported_still is not None and imported_still.is_file():
         beats = None
@@ -1425,6 +1442,7 @@ def assemble_talking_clip(
         encoded["phoneme_accurate"] = False
         encoded["caption_source"] = "timed_speech_cues"
         encoded["missing_capability"] = None if speech.get("ok") or skip_speech else (speech.get("missing_capability") or speech.get("reason") or "local_tts_unavailable")
+        encoded["voice_kind"] = voice_kind_label(speech)
         encoded["mouth_cues"] = encoded.get("mouth_cues") or "timed_caption_windows_and_oscillation"
         return encoded
     encoded = encode_motion_video(
@@ -1451,5 +1469,5 @@ def assemble_talking_clip(
     encoded["caption_source"] = "timed_speech_cues"
     encoded["missing_capability"] = None if speech.get("ok") or skip_speech else (speech.get("missing_capability") or speech.get("reason") or "local_tts_unavailable")
     encoded["speech_ok"] = bool(speech.get("ok"))
-    encoded["voice_kind"] = "imported_recorded" if speech.get("engine") == "imported_audio" else ("synthetic_narration" if speech.get("ok") else "instrumental_only")
+    encoded["voice_kind"] = voice_kind_label(speech)
     return encoded

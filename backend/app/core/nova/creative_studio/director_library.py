@@ -534,45 +534,6 @@ def draw_imported_frame(
         if layout == 2:
             chip_x = width - 20 - (index + 1) * (chip.size[0] + 10)
         canvas.paste(chip, (chip_x, int(height * 0.54)))
-    if rig:
-        from app.core.nova.creative_studio.director_motion import visible_cast
-
-        fallback_name = (rig.get("name") if isinstance(rig, dict) else None) or "Cast"
-        cast, _extras = visible_cast(characters or [{"name": fallback_name, "color": (216, 140, 88)}])
-        n = max(1, len(cast))
-        interacting = n >= 2 and (shot_index % 2 == 1)
-        speaker_index = speaker_index_for_caption(caption, cast)
-        title_bar = max(56, int(height * 0.16))
-        caption_bar = max(36, int(height * 0.16))
-        heights = []
-        for character in cast:
-            try:
-                heights.append(float(character.get("relative_height") or 1.0))
-            except (TypeError, ValueError):
-                heights.append(1.0)
-        slots = safe_cast_slots(n, width=width, height=height, title_bar=title_bar, caption_bar=caption_bar, relative_heights=heights)
-        for index, character in enumerate(cast):
-            color = character.get("color") or (88, 140, 168)
-            if not (isinstance(color, (list, tuple)) and len(color) == 3):
-                color = (88, 140, 168)
-            slot = slots[index]
-            sway = int(3 * math.sin(t * 0.7 + index))
-            cx = int(slot["cx"]) + sway
-            cy = int(slot["cy"])
-            scale = int(slot["scale"])
-            facing = 1 if sway >= 0 else -1
-            speaker = speaker_index == index if speaker_index is not None else index == shot_index % n
-            _draw_character(
-                draw,
-                cx=cx,
-                cy=cy,
-                scale=scale,
-                color=tuple(int(c) for c in color),
-                t=t + index * 0.37,
-                mouth=mouth if speaker else mouth * 0.18,
-                facing=facing,
-                interacting=interacting and speaker,
-            )
     margin = max(14, width // 36)
     usable = max(40, width - margin * 2 - 4)
 
@@ -596,13 +557,51 @@ def draw_imported_frame(
     cta_h = text_line_step(draw, cta_font, minimum=max(18, height // 30))
     bar_h = 10 + len(title_lines) * title_h + 10
     bar_h = max(bar_h, 56)
+    footer_h = 10 + len(cap_lines) * cap_h + len(cta_lines) * cta_h + 8
+    cap_top = max(bar_h + 8, height - footer_h)
+    caption_bar = height - cap_top
+    if rig:
+        from app.core.nova.creative_studio.director_motion import visible_cast
+
+        fallback_name = (rig.get("name") if isinstance(rig, dict) else None) or "Cast"
+        cast, _extras = visible_cast(characters or [{"name": fallback_name, "color": (216, 140, 88)}])
+        n = max(1, len(cast))
+        interacting = n >= 2 and (shot_index % 2 == 1)
+        speaker_index = speaker_index_for_caption(caption, cast)
+        heights = []
+        for character in cast:
+            try:
+                heights.append(float(character.get("relative_height") or 1.0))
+            except (TypeError, ValueError):
+                heights.append(1.0)
+        slots = safe_cast_slots(n, width=width, height=height, title_bar=bar_h, caption_bar=caption_bar, relative_heights=heights)
+        for index, character in enumerate(cast):
+            color = character.get("color") or (88, 140, 168)
+            if not (isinstance(color, (list, tuple)) and len(color) == 3):
+                color = (88, 140, 168)
+            slot = slots[index]
+            sway = int(3 * math.sin(t * 0.7 + index))
+            cx = int(slot["cx"]) + sway
+            cy = int(slot["cy"])
+            scale = int(slot["scale"])
+            facing = 1 if sway >= 0 else -1
+            speaker = speaker_index == index if speaker_index is not None else index == shot_index % n
+            _draw_character(
+                draw,
+                cx=cx,
+                cy=cy,
+                scale=scale,
+                color=tuple(int(c) for c in color),
+                t=t + index * 0.37,
+                mouth=mouth if speaker else mouth * 0.18,
+                facing=facing,
+                interacting=interacting and speaker,
+            )
     draw.rectangle((0, 0, width, bar_h), fill=(16, 14, 12))
     y = 8
     for line in title_lines:
         draw.text((margin, y), line, fill=(250, 248, 242), font=title_font)
         y += title_h
-    footer_h = 10 + len(cap_lines) * cap_h + len(cta_lines) * cta_h + 8
-    cap_top = max(bar_h + 8, height - footer_h)
     draw.rectangle((0, cap_top, width, height), fill=(16, 14, 12))
     y = cap_top + 6
     for line in cap_lines:

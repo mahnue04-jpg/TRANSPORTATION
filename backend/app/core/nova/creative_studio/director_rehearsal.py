@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,6 +28,8 @@ from app.core.nova.creative_studio.models import new_id
 
 REHEARSAL_AUTH_ENV = "NOVA_CREATIVE_DIRECTOR_REHEARSAL_AUTHORIZED"
 _TRUE = {"1", "true", "yes", "on"}
+_OWNER_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
+_REHEARSAL_ID_RE = re.compile(r"^rehearsal_[0-9a-f]{12}$")
 
 
 class RehearsalError(Exception):
@@ -45,6 +48,28 @@ def rehearsal_root() -> Path:
     root = isolated_media_root() / "rehearsal-copies"
     root.mkdir(parents=True, exist_ok=True)
     return assert_isolated_storage(root)
+
+
+def _require_rehearsal_auth() -> None:
+    if not rehearsal_authorized():
+        raise RehearsalError(
+            "REHEARSAL_UNAUTHORIZED",
+            "Owner-only rehearsal copy is locked. Set the isolated rehearsal authorization env for this review runtime.",
+        )
+
+
+def rehearsal_folder(owner_id: str, rehearsal_id: str) -> Path:
+    """Resolve a rehearsal directory that cannot escape the owner folder."""
+    owner = str(owner_id or "").strip()
+    copy_id = str(rehearsal_id or "").strip()
+    if not _OWNER_ID_RE.fullmatch(owner) or not _REHEARSAL_ID_RE.fullmatch(copy_id):
+        raise RehearsalError("REHEARSAL_ID_INVALID", "That rehearsal id is not a valid isolated copy id.")
+    root = rehearsal_root()
+    owner_root = (root / owner).resolve()
+    folder = (root / owner / copy_id).resolve()
+    if not folder.is_relative_to(owner_root) or folder == owner_root:
+        raise RehearsalError("REHEARSAL_PATH_REFUSED", "Rehearsal paths must stay inside the owner rehearsal folder.")
+    return folder
 
 
 def _now() -> str:
@@ -84,11 +109,7 @@ def create_rehearsal_copy(
     authorize_owner_rehearsal: bool,
     confirm_fictional_only: bool,
 ) -> dict[str, Any]:
-    if not rehearsal_authorized():
-        raise RehearsalError(
-            "REHEARSAL_UNAUTHORIZED",
-            "Owner-only rehearsal copy is locked. Set the isolated rehearsal authorization env for this review runtime.",
-        )
+    _require_rehearsal_auth()
     if authorize_owner_rehearsal is not True or confirm_fictional_only is not True:
         raise RehearsalError(
             "REHEARSAL_AUTHORIZATION_REQUIRED",
@@ -129,7 +150,7 @@ def create_rehearsal_copy(
     if not source_id:
         raise RehearsalError("REHEARSAL_SOURCE_MISSING", "The source session has no id.")
     copy_id = new_id("rehearsal")
-    folder = rehearsal_root() / str(owner_id) / copy_id
+    folder = rehearsal_folder(owner_id, copy_id)
     if folder.exists():
         raise RehearsalError("REHEARSAL_ID_COLLISION", "A rehearsal copy already uses that id.")
     folder.mkdir(parents=True, exist_ok=True)
@@ -201,7 +222,7 @@ def create_rehearsal_copy(
 
 
 def load_rehearsal_manifest(owner_id: str, rehearsal_id: str) -> dict[str, Any]:
-    folder = rehearsal_root() / str(owner_id) / str(rehearsal_id)
+    folder = rehearsal_folder(owner_id, rehearsal_id)
     manifest_path = folder / "manifest.json"
     if not manifest_path.is_file():
         raise RehearsalError("REHEARSAL_NOT_FOUND", "That rehearsal copy was not found.", http_status=404)
@@ -209,7 +230,7 @@ def load_rehearsal_manifest(owner_id: str, rehearsal_id: str) -> dict[str, Any]:
 
 
 def verify_rehearsal_checksums(owner_id: str, rehearsal_id: str) -> dict[str, Any]:
-    folder = rehearsal_root() / str(owner_id) / str(rehearsal_id)
+    folder = rehearsal_folder(owner_id, rehearsal_id)
     manifest = load_rehearsal_manifest(owner_id, rehearsal_id)
     original = (folder / "original-locked.json").read_bytes()
     copy = (folder / "rehearsal-session.json").read_bytes()
@@ -221,8 +242,9 @@ def verify_rehearsal_checksums(owner_id: str, rehearsal_id: str) -> dict[str, An
 
 
 def rollback_rehearsal_copy(owner_id: str, rehearsal_id: str) -> dict[str, Any]:
-    folder = rehearsal_root() / str(owner_id) / str(rehearsal_id)
-    if not folder.exists():
+    _require_rehearsal_auth()
+    folder = rehearsal_folder(owner_id, rehearsal_id)
+    if not folder.exists() or not folder.is_dir():
         raise RehearsalError("REHEARSAL_NOT_FOUND", "That rehearsal copy was not found.", http_status=404)
     source_id = None
     try:

@@ -5,14 +5,17 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from app.core.nova.creative_studio.director import CreativeDirector
 from app.core.nova.creative_studio.director_acceptance import FIXTURES, _session_fixture, render_category_preview
 from app.core.nova.creative_studio.director_motion import (
     assemble_talking_clip,
+    attributed_dialogue,
     draw_motion_frame,
     parse_spoken_caption,
     safe_cast_slots,
     speaker_index_for_caption,
     timed_speech_cues,
+    voice_kind_label,
 )
 
 
@@ -65,6 +68,91 @@ def test_speaker_caption_matches_named_cast_member():
     )
     assert speaker_index_for_caption("Calder Finch: Four leans toward the channel.", SIX) == 3
     assert speaker_index_for_caption("Unknown: hello", SIX) is None
+
+
+def test_long_speaker_name_is_not_reassigned_to_another_cast_member():
+    long_name = "Christopher Wren Harborstone"
+    assert len(long_name) > 25
+    caption = f"{long_name}: I count the last red buoy."
+    speaker, line = parse_spoken_caption(caption)
+    assert speaker == long_name
+    assert line == "I count the last red buoy."
+    rows = attributed_dialogue([caption], SIX)
+    assert rows[0].startswith(long_name)
+    assert "Mira Quill:" not in rows[0]
+    cast = [{"name": long_name, "color": (216, 140, 88)}, *SIX]
+    assert speaker_index_for_caption(caption, cast) == 0
+
+
+def test_commercial_lesson_is_not_routed_to_childrens_story():
+    director = CreativeDirector()
+    assert director._guess_category("Northwind Kettle commercial lesson") == "business_commercial"
+    assert director._guess_category("educational cartoon about harbor buoys") == "childrens_story"
+    assert director._guess_category("Harbor Tide Lesson") is None
+
+
+def test_voice_kind_labels_recorded_synthetic_and_instrumental(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    assert voice_kind_label({"ok": True, "engine": "imported_audio"}) == "imported_recorded"
+    assert voice_kind_label({"ok": True, "engine": "espeak-ng"}) == "synthetic_narration"
+    assert voice_kind_label({"ok": False}) == "instrumental_only"
+    from PIL import Image
+
+    still = tmp_path / "still.png"
+    Image.new("RGB", (16, 16), (40, 50, 60)).save(still)
+
+    def _fake_encode(**_kwargs):
+        return {"ok": True, "path": str(tmp_path / "out.mp4")}
+
+    monkeypatch.setattr(
+        "app.core.nova.creative_studio.director_motion.encode_imported_still_motion",
+        _fake_encode,
+    )
+    result = assemble_talking_clip(
+        work=tmp_path / "encode",
+        output=tmp_path / "out.mp4",
+        seconds=1.0,
+        width=320,
+        height=180,
+        palette=((24, 48, 72), (196, 140, 64)),
+        title="Harbor Tide Lesson",
+        characters=[{"name": "Mira Quill", "color": (216, 140, 88)}],
+        captions=[(0.0, 1.0, "Mira Quill: hello")],
+        dialogue=["Mira Quill: hello"],
+        fps=6,
+        imported_still=still,
+        skip_speech=True,
+    )
+    assert result["voice_kind"] == "instrumental_only"
+
+
+def test_wrapped_title_bar_does_not_cover_cast_heads():
+    title = "Harbor Tide Lesson — six friends count the buoys along the evening channel marker path"
+    frame = draw_motion_frame(
+        width=960,
+        height=540,
+        palette=((36, 64, 96), (212, 176, 112)),
+        title=title,
+        caption="Mira Quill: Six buoys mark the harbor path.",
+        characters=SIX,
+        t=0.4,
+        duration=2.0,
+        shot_index=0,
+        shot_count=2,
+        fade=1.0,
+        mouth=0.5,
+    )
+    bar_color = (16, 14, 12)
+    bar_end = 0
+    for y in range(frame.size[1]):
+        if frame.getpixel((12, y)) == bar_color:
+            bar_end = y + 1
+        else:
+            break
+    assert bar_end >= 64
+    wardrobe = {tuple(character["color"]) for character in SIX}
+    for x in range(0, 960, 3):
+        for y in range(0, bar_end):
+            assert frame.getpixel((x, y)) not in wardrobe
 
 
 def test_timed_speech_cues_keep_speaker_prefix():
@@ -147,6 +235,7 @@ def test_educational_cartoon_short_encode_speaker_captions(tmp_path: Path, monke
     assert result["quality"]["cast_count"] == 6
     assert result["quality"]["lip_sync"] is False
     assert result["quality"]["phoneme_accurate"] is False
+    assert result["quality"]["voice_kind"] in {"synthetic_narration", "instrumental_only"}
     assert result["quality"]["human_av_review"] == "NOT_RUN"
     video = next(row for row in result["artifacts"] if row["kind"] == "video")
     srt = next(row for row in result["artifacts"] if row["kind"] == "caption")

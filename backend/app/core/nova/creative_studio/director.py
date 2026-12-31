@@ -2140,7 +2140,6 @@ class CreativeDirector:
             ("soundtrack", "original_soundtrack"),
             ("music video", "music_video"),
             ("educational cartoon", "childrens_story"),
-            ("lesson", "childrens_story"),
             ("children", "childrens_story"),
             ("kids story", "childrens_story"),
             ("social", "social_media_video"),

@@ -140,5 +140,30 @@ def test_rehearsal_copy_refuses_protected_and_other_owner(monkeypatch):
             confirm_fictional_only=True,
         )
     assert owner_err.value.code == "REHEARSAL_OWNER_MISMATCH"
-    with pytest.raises(RehearsalError):
+    with pytest.raises(RehearsalError) as missing:
         rollback_rehearsal_copy("owner-a", "rehearsal_missing")
+    assert missing.value.code == "REHEARSAL_ID_INVALID"
+
+
+def test_rehearsal_rollback_rejects_path_traversal(monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_REHEARSAL_AUTHORIZED", "true")
+    from app.core.nova.creative_studio.director_rehearsal import RehearsalError
+
+    for bad in ("..", "../secrets", "../../..", "/tmp", "rehearsal_../ab", "sess_abc123abcd"):
+        with pytest.raises(RehearsalError) as exc:
+            rollback_rehearsal_copy("owner-a", bad)
+        assert exc.value.code == "REHEARSAL_ID_INVALID"
+    with pytest.raises(RehearsalError) as owner_exc:
+        rollback_rehearsal_copy("../etc", "rehearsal_deadbeefdead")
+    assert owner_exc.value.code == "REHEARSAL_ID_INVALID"
+    with pytest.raises(RehearsalError) as absent:
+        rollback_rehearsal_copy("owner-a", "rehearsal_deadbeefdead")
+    assert absent.value.code == "REHEARSAL_NOT_FOUND"
+
+
+def test_rehearsal_rollback_requires_authorization():
+    from app.core.nova.creative_studio.director_rehearsal import RehearsalError
+
+    with pytest.raises(RehearsalError) as exc:
+        rollback_rehearsal_copy("owner-a", "rehearsal_deadbeefdead")
+    assert exc.value.code == "REHEARSAL_UNAUTHORIZED"
