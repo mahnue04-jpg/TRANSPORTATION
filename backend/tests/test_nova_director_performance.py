@@ -394,3 +394,23 @@ def test_storyboard_hydrates_placeholders_without_dropping_edits_or_expanding():
     spoken = scene_spoken_lines(after_scenes)
     assert spoken
     assert all("Original planned beat" not in line for line in spoken)
+
+
+def test_short_cast_fills_all_six_placeholder_scenes():
+    placeholders = [
+        {"index": index + 1, "dialogue": "", "description": f"Original planned beat {index + 1} for Educational cartoon."}
+        for index in range(6)
+    ]
+    filled = hydrate_placeholder_scenes(placeholders, [{"name": "Mira Quill"}], duration=12, title="Harbor Tide Lesson")
+    assert len(filled) == 6
+    spoken = scene_spoken_lines(filled)
+    assert len(spoken) == 6
+    assert len(set(spoken)) == 6
+    assert all("Original planned beat" not in line for line in spoken)
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="educational_cartoon", prompt="Harbor Tide Lesson")
+    board = director.apply_action("owner-a", session["id"], "generate_storyboard", {})
+    after = (board.get("plan") or {}).get("scenes") or []
+    assert len(after) == 6
+    assert len(scene_spoken_lines(after)) == 6
+    assert all("Original planned beat" not in str(row.get("dialogue") or "") for row in after)

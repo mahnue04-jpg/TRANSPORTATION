@@ -462,3 +462,5 @@ Bugbot on `82ec843c` found four follow-on mismatches. Fixed without Autofix: sce
 Bugbot on `76b875ab`: `_empty_plan` placeholder descriptions (`Original planned beat N for …`) are no longer treated as spoken lines, so storyboard still fills attributed dialogue. Real description-only scenes remain spoken. Tests: **16 passed**.
 
 Bugbot on `d0ea064b`: first storyboard hydrates placeholder beats **in place** (`hydrate_placeholder_scenes`) so pre-storyboard pauses/camera/durations and partial revises survive, and 3-scene categories stay 3 scenes. Tests: **17 passed**.
+
+Bugbot on `4b9c0b8e`: short/empty casts now get enough unique original lines to fill every placeholder scene (`enough_story_lines`). Tests: **18 passed**.

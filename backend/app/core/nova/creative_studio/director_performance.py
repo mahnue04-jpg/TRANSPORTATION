@@ -162,6 +162,34 @@ def attributed_story_lines(characters: list[dict[str, Any]], *, title: str = "Ha
     return lines
 
 
+EXTRA_BEATS = (
+    "The next harbor mark is still original.",
+    "We check the fog line once, then stop.",
+    "The quiet dock keeps its counted gap.",
+    "The workshop lamp stays lit for the last check.",
+    "Shore birds wait; we add no extra verse.",
+    "The path closes on that last buoy.",
+    "One more original count, then we rest.",
+    "This lesson ends without a repeated chorus.",
+)
+
+
+def enough_story_lines(characters: list[dict[str, Any]], *, title: str, count: int) -> list[str]:
+    """Unique attributed lines to cover `count` unspoken scenes. Not repeated filler."""
+    lines = list(attributed_story_lines(characters, title=title))
+    wanted = max(0, int(count))
+    if wanted <= len(lines):
+        return lines
+    cast = [str(row.get("name") or "").strip() for row in (characters or []) if str(row.get("name") or "").strip()]
+    name = cast[0] if cast else "Wren Solace"
+    while len(lines) < wanted:
+        speaker = cast[len(lines) % len(cast)] if cast else name
+        beat = EXTRA_BEATS[(len(lines) - 3) % len(EXTRA_BEATS)]
+        lines.append(f"{speaker}: Mark {len(lines) + 1}. {beat}")
+    assert_fixture_is_original(title, *lines)
+    return lines
+
+
 def chapter_story_lines(index: int, characters: list[dict[str, Any]], *, heading: str | None = None) -> list[str]:
     cast = [str(row.get("name") or "").strip() for row in (characters or []) if str(row.get("name") or "").strip()]
     first = cast[0] if cast else "Wren Solace"
@@ -349,7 +377,8 @@ def hydrate_placeholder_scenes(
     existing = [dict(row) for row in (scenes or [])]
     if not existing:
         return production_scenes(characters, duration=duration, title=title)
-    lines = attributed_story_lines(characters, title=title)
+    needed = sum(1 for row in existing if not scene_line_text(row))
+    lines = enough_story_lines(characters, title=title, count=needed)
     unused = 0
     filled: list[dict[str, Any]] = []
     for row in existing:
