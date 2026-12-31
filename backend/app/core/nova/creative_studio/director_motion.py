@@ -292,6 +292,11 @@ def parse_spoken_caption(text: str, characters: list[dict[str, Any]] | None = No
     named, rest = _speaker_from_cast_prefix(raw, characters)
     if named:
         return named, rest
+    folded = raw.casefold()
+    for character in characters or []:
+        name = " ".join(str(character.get("name") or "").split())
+        if name and name.casefold() == folded:
+            return name, ""
     match = _SPEAKER_SPLIT_RE.match(raw)
     if not match:
         return None, raw
@@ -323,8 +328,10 @@ def format_spoken_caption(speaker: str | None, line: str) -> str:
             spoken = remainder
         if spoken:
             return f"{name}: {spoken}"
-        return name
-    return spoken or name
+        return f"{name}:"
+    if name:
+        return f"{name}:"
+    return spoken
 
 
 def attributed_dialogue(captions: list[str], characters: list[dict[str, Any]] | None) -> list[str]:

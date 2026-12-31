@@ -119,10 +119,12 @@ def test_lowercase_cast_prefix_does_not_duplicate_speaker():
     timed = timed_speech_cues(captions, ["pip quill: I folded a paper moon."], 1.0, characters=pip)
     assert timed[0][2] == "Pip Quill: I folded a paper moon."
     assert timed[0][2].casefold().count("pip quill:") == 1
-    assert format_spoken_caption("Pip Quill", "pip quill:") == "Pip Quill"
+    assert format_spoken_caption("Pip Quill", "pip quill:") == "Pip Quill:"
     empty = timed_speech_cues([(0.0, 1.0, "Pip Quill:")], ["pip quill:"], 1.0, characters=pip)
-    assert empty[0][2] == "Pip Quill"
-    assert "pip quill:" not in empty[0][2].casefold()
+    assert empty[0][2] == "Pip Quill:"
+    assert empty[0][2].casefold().count("pip quill:") == 1
+    assert speaker_index_for_caption(empty[0][2], pip) == 0
+    assert speaker_index_for_caption("Pip Quill", pip) == 0
 
 
 def test_casefold_prefix_does_not_slice_by_original_length():

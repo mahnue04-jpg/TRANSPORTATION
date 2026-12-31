@@ -234,7 +234,7 @@ PR #757 Bugbot on `da24a370` found five issues. Autofix was **not** used (spend 
 | Medium | Story previews could burn `Pip Quill: pip quill:` | `format_spoken_caption` strips a duplicate prefix; story dialogue uses attributed lines; timed cues receive the cast |
 | Medium | Names with particles/accents were reassigned | Parse keeps `Jean de la Roche` / `María José` as speakers |
 | Medium | `End of the Lesson:` / `Next Step:` / `Please Note:` parsed as speakers | Any non-particle heading word rejects the prefix; `count` is not a heading, so `The Count` stays a speaker |
-| Low | Empty `Name:` remainder was treated as no match and duplicated | Remainder returns `""` after a matched colon; format keeps a single speaker label |
+| Low | Empty `Name:` remainder was treated as no match and duplicated | Remainder returns `""` after a matched colon; format keeps `Name:` so mouth matching can recover the speaker |
 | Low | `Time:10:30` / `HTTP://` parsed as speakers | Non-cast speakers require colon plus whitespace, and the name itself cannot contain a colon |
 | Low | Casefold prefix slicing could corrupt `Straße` | Remainder walks original glyphs until the folded prefix equals the folded name |
 | Medium | First `": "` dropped `Name : line` and could bind `Step:1: Count` | Split uses `^([^:]{1,80}?)\s*:\s+` so spaces around the colon are allowed and later colons stay in the line |
