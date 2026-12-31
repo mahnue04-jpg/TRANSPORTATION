@@ -182,7 +182,8 @@ def test_instructional_colon_is_not_treated_as_a_speaker():
 def test_commercial_lesson_is_not_routed_to_childrens_story():
     director = CreativeDirector()
     assert director._guess_category("Northwind Kettle commercial lesson") == "business_commercial"
-    assert director._guess_category("educational cartoon about harbor buoys") == "childrens_story"
+    assert director._guess_category("educational cartoon about harbor buoys") == "educational_cartoon"
+    assert director._guess_category("children bedtime story") == "childrens_story"
     assert director._guess_category("Harbor Tide Lesson") is None
 
 

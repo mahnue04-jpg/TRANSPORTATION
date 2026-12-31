@@ -10,6 +10,8 @@ from app.core.nova.creative_studio.director import CreativeDirector, DirectorErr
 from app.core.nova.creative_studio.director_protect import ProtectedProjectError
 from app.core.nova.creative_studio.director_rehearsal import (
     create_rehearsal_copy,
+    rehearsal_folder,
+    rehearsal_root,
     rollback_rehearsal_copy,
     verify_rehearsal_checksums,
 )
@@ -167,3 +169,61 @@ def test_rehearsal_rollback_requires_authorization():
     with pytest.raises(RehearsalError) as exc:
         rollback_rehearsal_copy("owner-a", "rehearsal_deadbeefdead")
     assert exc.value.code == "REHEARSAL_UNAUTHORIZED"
+
+
+def test_rehearsal_folder_rejects_dot_owners_and_symlink_escape(tmp_path, monkeypatch):
+    from app.core.nova.creative_studio.director_rehearsal import RehearsalError
+
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_REHEARSAL_AUTHORIZED", "true")
+    copy_id = "rehearsal_deadbeefdead"
+    for bad in (".", "..", "../etc", "..hidden", "owner/../x"):
+        with pytest.raises(RehearsalError) as exc:
+            rehearsal_folder(bad, copy_id)
+        assert exc.value.code == "REHEARSAL_ID_INVALID"
+    root = rehearsal_root()
+    outside = tmp_path / "outside-rehearsal"
+    outside.mkdir()
+    escape = root / "escape"
+    escape.symlink_to(outside)
+    with pytest.raises(RehearsalError) as link_exc:
+        rehearsal_folder("escape", copy_id)
+    assert link_exc.value.code == "REHEARSAL_PATH_REFUSED"
+    assert list(outside.iterdir()) == []
+
+
+def test_rehearsal_manifest_owner_association(tmp_path, monkeypatch):
+    import json
+
+    from app.core.nova.creative_studio.director_rehearsal import RehearsalError, load_rehearsal_manifest
+
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_REHEARSAL_AUTHORIZED", "true")
+    director = CreativeDirector()
+    raw = _harbor_session(director)
+    copied = create_rehearsal_copy(
+        raw,
+        owner_id="owner-a",
+        authorize_owner_rehearsal=True,
+        confirm_fictional_only=True,
+    )
+    folder = Path(copied["folder"])
+    assert folder.is_relative_to(rehearsal_root().resolve())
+    with pytest.raises(RehearsalError) as wrong:
+        load_rehearsal_manifest("owner-b", copied["rehearsal_id"])
+    assert wrong.value.code in {"REHEARSAL_ID_INVALID", "REHEARSAL_NOT_FOUND", "REHEARSAL_OWNER_MISMATCH"}
+    manifest_path = folder / "manifest.json"
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    payload["owner_id"] = "owner-b"
+    manifest_path.chmod(0o644)
+    manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(RehearsalError) as mismatch:
+        verify_rehearsal_checksums("owner-a", copied["rehearsal_id"])
+    assert mismatch.value.code == "REHEARSAL_OWNER_MISMATCH"
+    with pytest.raises(RehearsalError) as blocked:
+        rollback_rehearsal_copy("owner-a", copied["rehearsal_id"])
+    assert blocked.value.code == "REHEARSAL_OWNER_MISMATCH"
+    assert folder.exists()
+    payload["owner_id"] = "owner-a"
+    manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+    rolled = rollback_rehearsal_copy("owner-a", copied["rehearsal_id"])
+    assert rolled["rolled_back"] is True
+    assert not folder.exists()

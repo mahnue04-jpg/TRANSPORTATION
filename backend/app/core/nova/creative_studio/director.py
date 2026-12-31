@@ -153,6 +153,17 @@ DIRECTOR_CATEGORIES: dict[str, dict[str, Any]] = {
         "duration_seconds": 180,
         "existing_tools": ["movie-studio", "storyboard"],
     },
+    "educational_cartoon": {
+        "id": "educational_cartoon",
+        "label": "Educational cartoon",
+        "acceptance_id": "B01",
+        "studio_project_type": "animated_movie",
+        "studio_workspace": "movie",
+        "platform": "YouTube",
+        "aspect": "16:9",
+        "duration_seconds": 90,
+        "existing_tools": ["movie-studio", "talking-cartoon", "storyboard"],
+    },
     "business_production_package": {
         "id": "business_production_package",
         "label": "Business production package",
@@ -185,8 +196,27 @@ PLAN_DURATION_CAPS = {
     "original_soundtrack": 150,
     "social_media_video": 60,
     "childrens_story": 180,
+    "educational_cartoon": 90,
     "business_production_package": 60,
 }
+
+CATEGORY_ALIASES = {
+    "educational-cartoon": "educational_cartoon",
+    "educational_cartoon": "educational_cartoon",
+}
+
+
+def resolve_director_category(category: str | None) -> str | None:
+    """Map a caller category or alias onto a registered Director type."""
+    raw = str(category or "").strip()
+    if not raw:
+        return None
+    if raw in DIRECTOR_CATEGORIES:
+        return raw
+    alias = CATEGORY_ALIASES.get(raw)
+    if alias in DIRECTOR_CATEGORIES:
+        return alias
+    return None
 
 
 def plan_duration_cap(category: str) -> int:
@@ -494,7 +524,7 @@ def public_status() -> dict[str, Any]:
 def _empty_plan(category_id: str, prompt: str) -> dict[str, Any]:
     spec = DIRECTOR_CATEGORIES[category_id]
     duration = spec["duration_seconds"]
-    scene_count = 6 if category_id in {"movie", "childrens_story", "music_video"} else (3 if duration else 1)
+    scene_count = 6 if category_id in {"movie", "childrens_story", "educational_cartoon", "music_video"} else (3 if duration else 1)
     scene_seconds = None
     if duration and scene_count:
         scene_seconds = round(float(duration) / scene_count, 3)
@@ -588,6 +618,7 @@ def _guidance(session: dict[str, Any]) -> dict[str, Any]:
         "original_soundtrack": "A playable original WAV assigned to this project.",
         "social_media_video": "A 30–60 second vertical MP4 with captions and a fictional CTA.",
         "childrens_story": "A 2–5 minute landscape story MP4 with original characters.",
+        "educational_cartoon": "A 90-second six-character educational cartoon MP4 with original spoken lines.",
         "business_production_package": "A private ZIP with commercial, social, images, and a brand brief.",
         "image_production": "Original PNG/JPEG character, background, and marketing images.",
     }.get(category or "", "A private Studio project you can resume.")
@@ -754,8 +785,8 @@ class CreativeDirector:
         safety = screen_creative_text(prompt_text)
         if safety["decision"] == BLOCK:
             raise DirectorError("SAFETY_BLOCK", safety["message"], http_status=422)
-        category_id = str(category or "").strip() or None
-        if category_id and category_id not in DIRECTOR_CATEGORIES:
+        category_id = resolve_director_category(str(category or "").strip() or None)
+        if str(category or "").strip() and not category_id:
             raise DirectorError("INVALID_CATEGORY", "Unknown production category")
         session = {
             "id": new_id("cdir"),
@@ -1338,9 +1369,9 @@ class CreativeDirector:
         raise DirectorError("UNKNOWN_ACTION", "That Director action is not in the allowlist.")
 
     def _update_plan(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
-        category = str(payload.get("category") or session.get("category") or "").strip()
-        if category not in DIRECTOR_CATEGORIES:
-            raise DirectorError("INVALID_CATEGORY", "Choose one of the eight production types.")
+        category = resolve_director_category(str(payload.get("category") or session.get("category") or "").strip())
+        if not category or category not in DIRECTOR_CATEGORIES:
+            raise DirectorError("INVALID_CATEGORY", "Choose one of the supported production types.")
         assert_fixture_is_original(payload.get("title"), payload.get("prompt"), json.dumps(payload.get("characters") or []))
         if not session.get("plan") or session.get("category") != category:
             session["plan"] = _empty_plan(category, session.get("prompt") or "")
@@ -2139,7 +2170,7 @@ class CreativeDirector:
         mapping = (
             ("soundtrack", "original_soundtrack"),
             ("music video", "music_video"),
-            ("educational cartoon", "childrens_story"),
+            ("educational cartoon", "educational_cartoon"),
             ("children", "childrens_story"),
             ("kids story", "childrens_story"),
             ("social", "social_media_video"),

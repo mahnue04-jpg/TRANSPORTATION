@@ -28,7 +28,7 @@ from app.core.nova.creative_studio.models import new_id
 
 REHEARSAL_AUTH_ENV = "NOVA_CREATIVE_DIRECTOR_REHEARSAL_AUTHORIZED"
 _TRUE = {"1", "true", "yes", "on"}
-_OWNER_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
+_OWNER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 _REHEARSAL_ID_RE = re.compile(r"^rehearsal_[0-9a-f]{12}$")
 
 
@@ -58,18 +58,55 @@ def _require_rehearsal_auth() -> None:
         )
 
 
+def _strict_child(path: Path, parent: Path) -> bool:
+    try:
+        return path.resolve() != parent.resolve() and path.resolve().is_relative_to(parent.resolve())
+    except (OSError, ValueError):
+        return False
+
+
+def _safe_owner_id(owner_id: str) -> str:
+    owner = str(owner_id or "").strip()
+    parts = owner.replace("\\", "/").split("/")
+    if (
+        not _OWNER_ID_RE.fullmatch(owner)
+        or owner in {".", ".."}
+        or any(part in {".", "..", ""} for part in parts)
+        or set(owner) <= {".", "-", "_"}
+    ):
+        raise RehearsalError("REHEARSAL_ID_INVALID", "That rehearsal id is not a valid isolated copy id.")
+    return owner
+
+
 def rehearsal_folder(owner_id: str, rehearsal_id: str) -> Path:
     """Resolve a rehearsal directory that cannot escape the owner folder."""
-    owner = str(owner_id or "").strip()
+    owner = _safe_owner_id(owner_id)
     copy_id = str(rehearsal_id or "").strip()
-    if not _OWNER_ID_RE.fullmatch(owner) or not _REHEARSAL_ID_RE.fullmatch(copy_id):
+    if not _REHEARSAL_ID_RE.fullmatch(copy_id):
         raise RehearsalError("REHEARSAL_ID_INVALID", "That rehearsal id is not a valid isolated copy id.")
-    root = rehearsal_root()
-    owner_root = (root / owner).resolve()
-    folder = (root / owner / copy_id).resolve()
-    if not folder.is_relative_to(owner_root) or folder == owner_root:
+    root = rehearsal_root().resolve()
+    owner_path = root / owner
+    if owner_path.is_symlink():
+        raise RehearsalError("REHEARSAL_PATH_REFUSED", "Rehearsal owner folders cannot be symbolic links.")
+    owner_root = owner_path.resolve()
+    folder_path = owner_path / copy_id
+    if folder_path.is_symlink():
+        raise RehearsalError("REHEARSAL_PATH_REFUSED", "Rehearsal copy folders cannot be symbolic links.")
+    folder = folder_path.resolve()
+    if not _strict_child(owner_root, root):
+        raise RehearsalError("REHEARSAL_PATH_REFUSED", "Rehearsal owner folders must stay inside the rehearsal root.")
+    if not _strict_child(folder, owner_root):
         raise RehearsalError("REHEARSAL_PATH_REFUSED", "Rehearsal paths must stay inside the owner rehearsal folder.")
     return folder
+
+
+def _assert_manifest_association(manifest: dict[str, Any], owner_id: str, rehearsal_id: str) -> None:
+    if str(manifest.get("owner_id") or "") != str(owner_id).strip():
+        raise RehearsalError("REHEARSAL_OWNER_MISMATCH", "That rehearsal copy belongs to a different isolated owner.")
+    if str(manifest.get("rehearsal_id") or "") != str(rehearsal_id).strip():
+        raise RehearsalError("REHEARSAL_ID_INVALID", "That rehearsal id is not a valid isolated copy id.")
+    if not str(manifest.get("source_session_id") or "").strip():
+        raise RehearsalError("REHEARSAL_SOURCE_MISSING", "The rehearsal manifest is missing its source session id.")
 
 
 def _now() -> str:
@@ -226,7 +263,11 @@ def load_rehearsal_manifest(owner_id: str, rehearsal_id: str) -> dict[str, Any]:
     manifest_path = folder / "manifest.json"
     if not manifest_path.is_file():
         raise RehearsalError("REHEARSAL_NOT_FOUND", "That rehearsal copy was not found.", http_status=404)
-    return json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise RehearsalError("REHEARSAL_NOT_FOUND", "That rehearsal copy was not found.", http_status=404)
+    _assert_manifest_association(manifest, owner_id, rehearsal_id)
+    return manifest
 
 
 def verify_rehearsal_checksums(owner_id: str, rehearsal_id: str) -> dict[str, Any]:
@@ -246,12 +287,8 @@ def rollback_rehearsal_copy(owner_id: str, rehearsal_id: str) -> dict[str, Any]:
     folder = rehearsal_folder(owner_id, rehearsal_id)
     if not folder.exists() or not folder.is_dir():
         raise RehearsalError("REHEARSAL_NOT_FOUND", "That rehearsal copy was not found.", http_status=404)
-    source_id = None
-    try:
-        manifest = load_rehearsal_manifest(owner_id, rehearsal_id)
-        source_id = manifest.get("source_session_id")
-    except RehearsalError:
-        manifest = {}
+    manifest = load_rehearsal_manifest(owner_id, rehearsal_id)
+    source_id = manifest.get("source_session_id")
     shutil.rmtree(folder)
     return {
         "ok": True,

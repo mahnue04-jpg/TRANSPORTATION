@@ -1,4 +1,4 @@
-"""Isolated original acceptance fixtures for the eight production categories.
+"""Isolated original acceptance fixtures for registered Director production categories.
 
 Fictional brands and stories only. Never Magical Forest Adventure. Local
 PIL + ffmpeg + original scores. Paid providers stay unused.
@@ -1049,7 +1049,7 @@ def _render_package(work: Path, session: dict[str, Any]) -> dict[str, Any]:
 
 
 def run_acceptance_suite(root: Path, owner_id: str, *, longform_seconds: float = 12.0) -> dict[str, Any]:
-    """Create isolated synthetic sessions and render all eight categories."""
+    """Create isolated synthetic sessions and render every registered fixture category."""
     from app.core.nova.creative_studio.director import CreativeDirector
 
     director = CreativeDirector()

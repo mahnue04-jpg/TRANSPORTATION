@@ -13,6 +13,7 @@ from app.core.nova.creative_studio.director_acceptance import (
     movie_preview_seconds,
     movie_production_seconds,
     render_category_preview,
+    run_acceptance_suite,
 )
 from app.core.nova.creative_studio.director_longform import (
     cancel_longform,
@@ -964,3 +965,61 @@ def test_longform_refuses_protected_title(tmp_path):
             total_seconds=4,
             chapter_count=2,
         )
+
+
+def test_educational_cartoon_is_a_registered_director_category():
+    director = CreativeDirector()
+    session = director.create_session(
+        "owner-a",
+        prompt="Harbor Tide Lesson six friends count the buoys",
+        category="educational_cartoon",
+        mode="guided",
+    )
+    assert session["category"] == "educational_cartoon"
+    aliased = director.create_session(
+        "owner-a",
+        prompt="Harbor Tide Lesson six friends count the buoys",
+        category="educational-cartoon",
+        mode="guided",
+    )
+    assert aliased["category"] == "educational_cartoon"
+    story = director.create_session(
+        "owner-a",
+        prompt="Pip and the Paper Moon",
+        category="childrens_story",
+        mode="guided",
+    )
+    assert story["category"] == "childrens_story"
+    from app.core.nova.creative_studio.director import DIRECTOR_CATEGORIES, public_categories
+
+    assert "educational_cartoon" in DIRECTOR_CATEGORIES
+    assert "childrens_story" in DIRECTOR_CATEGORIES
+    ids = {row["id"] for row in public_categories()}
+    assert "educational_cartoon" in ids
+    assert "childrens_story" in ids
+    with pytest.raises(DirectorError) as exc:
+        director.create_session("owner-a", prompt="Harbor Tide Lesson", category="not_a_type")
+    assert exc.value.code == "INVALID_CATEGORY"
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required")
+def test_run_acceptance_suite_includes_educational_cartoon(tmp_path):
+    from app.core.nova.creative_studio.store import reset_store_for_tests
+
+    reset_store_for_tests()
+    try:
+        result = run_acceptance_suite(tmp_path / "suite", "owner-a")
+    finally:
+        reset_store_for_tests()
+    assert result["ok"] is True
+    assert "educational_cartoon" in result["categories"]
+    assert "childrens_story" in result["categories"]
+    lesson = result["categories"]["educational_cartoon"]
+    assert lesson["acceptance_id"] == "B01"
+    assert lesson["quality"]["cast_count"] == 6
+    srt = next(row for row in lesson["artifacts"] if row["kind"] == "caption")
+    text = Path(srt["path"]).read_text(encoding="utf-8")
+    assert "Mira Quill:" in text
+    assert "Lina Reed:" in text
+    story = result["categories"]["childrens_story"]
+    assert story["acceptance_id"] == "A03"

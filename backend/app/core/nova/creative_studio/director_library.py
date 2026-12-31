@@ -64,6 +64,7 @@ CATEGORY_ANY_ROLES: dict[str, tuple[str, ...]] = {
     "social_media_video": ("product", "presenter", "footage"),
     "business_commercial": ("product", "presenter", "footage"),
     "childrens_story": ("character", "background", "product"),
+    "educational_cartoon": ("character", "background", "product"),
     "music_video": ("soundtrack", "footage", "product"),
     "original_soundtrack": ("soundtrack", "narration"),
     "movie": ("character", "background", "product", "footage"),

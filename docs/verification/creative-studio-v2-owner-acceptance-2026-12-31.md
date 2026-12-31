@@ -243,3 +243,57 @@ PR #757 Bugbot on `da24a370` found five issues. Autofix was **not** used (spend 
 | High (latent) | Same-length surnames (`Lina Reed` / `Theo Reed`) matched by folded length | Remainder compares folded text, not character counts |
 
 Regression tests: path-traversal rollback, unauthorized rollback, long speaker names, instructional colons, overlay clamp on short CTA frames, commercial+lesson category, voice_kind on imported still, heads vs painted title bar, `Name : line`, `The Count`, `Step:1: Count`, `Next Step` / `Please Note` / `A Lesson`, empty `Name:` remainder, Lina Reed vs Theo Reed.
+
+## 13. Follow-up 2026-12-31 — category registration + rehearsal bound (this commit)
+
+Parent `828afc6a338f248fd4b2fbe6e8eade9f785de9e9`. Review branch unchanged. `[skip ci]`. No merge, deploy, Autofix, or extra spend.
+
+### Defects fixed
+
+1. **`educational_cartoon` was not a Director category.** `FIXTURES` and `_render_educational_cartoon` existed, but `create_session(category="educational_cartoon")` raised `INVALID_CATEGORY`, so `run_acceptance_suite` never reached the six-cast fixture. Canonical id `educational_cartoon` is now in `DIRECTOR_CATEGORIES` (90s, B01). Alias `educational-cartoon` resolves to it. `_guess_category("educational cartoon …")` maps here. `childrens_story` (Pip / A03) is unchanged. `run_acceptance_suite` now creates real sessions for every fixture, including B01.
+2. **`rehearsal_folder` accepted owner_id `.` / `..`.** Owner ids must start with alphanumeric and cannot contain path/dot-only segments. Resolved `owner_root` must be a strict child of the resolved rehearsal root; the copy folder must be a strict child of that owner root. Symlinked owner folders are refused. Lookup / verify / rollback require the manifest `owner_id`, `rehearsal_id`, and `source_session_id` to match. Magical Forest / Kids Letters remain fail-closed.
+
+### Local $0 tests
+
+```bash
+export TESTING=true
+export NOVA_CREATIVE_DIRECTOR_V2_ENABLED=true
+python3 -m pytest -q \
+  backend/tests/test_nova_director_safe_staging.py \
+  backend/tests/test_nova_director_rehearsal.py \
+  backend/tests/test_nova_director_seam_clock.py \
+  backend/tests/test_nova_creative_director_v2.py \
+  backend/tests/test_nova_creative_director_v2_http.py \
+  backend/tests/test_nova_creative_director_v2_ui.py \
+  backend/tests/test_nova_creative_director_v2_acceptance.py \
+  backend/tests/test_nova_creative_director_v2_motion.py \
+  backend/tests/test_nova_creative_director_v2_av_corrections.py \
+  backend/tests/test_nova_creative_director_v2_library.py
+```
+
+**166 passed.** Includes `test_run_acceptance_suite_includes_educational_cartoon` (real `create_session`, not the private renderer) and rehearsal `.` / `..` / symlink / wrong-owner / rollback tests. Fictional tmp dirs only.
+
+### Full-duration fictional exports (cap unset)
+
+Isolated root `/tmp/amicor-director-v2-followup-2026-12-31`. Not cinema. Puppet keyframes + espeak-ng synthetic narration where present. Human A/V **NOT_RUN**. Live AI / singing / phoneme lip-sync **BLOCKED**.
+
+| Cat | Result | Duration | Notes / checksum |
+|---|---|---|---|
+| A UI / lifecycle | **PASS** technical | — | HTTP/UI/lifecycle tests in the 166; Director V2 default OFF; Release STOP on |
+| B educational 90s | **PASS** technical | 90.000s 960×540 h264+aac | `ee9447f16a530aec6bb5f2917142134ed89ae304d7eaa1cc6843907564dbc7f2`; six attributed SRT speakers; `synthetic_narration`; not singing |
+| C movie 1800s | **PASS** technical | 1800.128s 960×540; 6×300s chapters | `88933de847b277a1e144db1daf9597768e5586bc2d0a7236ad55b49a93b9739c`; resume rebuilt last chapter, first chapter mtime unchanged; `full_length_customer_quality=false` |
+| D soundtrack | **PASS** technical | WAV 150.000s + MP3 150.024s | Canonical fixture is 150s (not 20–60s). WAV `7d32a7fbf939bfe7926ff1827131b2324047fa0ba3ce861673ddef4b5c60c950` MP3 `fbed9ac010cd46d26ac80852c9bd6862fb453ca31a4cce50d595350e46218317` |
+| E music video | **PASS** technical | 210.000s | Original score + puppet cuts; not licensed vocals |
+| F commercials | **PASS** technical | 15.000 / 30.000 / 60.000s | Northwind Kettle; decode OK |
+| G package ZIP | **PASS** technical | ZIP + images + social 45.000s | `00e3eec226245c4d88a568f80310f922e74ea15848917aa12cdf032d90b01fa4` |
+| Image / social | **PASS** technical | social 45.000s 540×960 | Image stills + Harbor Lamp vertical |
+
+Protected-title guards: Magical Forest Adventure **true**, AMICOR Kids Letters Come Alive **true**, Harbor Tide Lesson **not** protected. No family media in Git.
+
+### Outstanding owner blockers
+
+- Human audiovisual watch and owner cinematic acceptance remain **NOT_RUN**.
+- 1800s join is a technical puppet assembly, not a 30-minute movie.
+- Offline espeak-ng is synthetic narration, not singing or phoneme-accurate lip sync.
+- Live AI stays **BLOCKED**.
+- Next action: independent owner verification. Do not merge, deploy, or open family productions.
