@@ -36,7 +36,7 @@ from app.core.nova.creative_studio.director_protect import assert_fixture_is_ori
 MOTION_VISIBLE_CAST = 6
 MIN_CAST_BAND = 36
 _DEFAULT_CAST = [{"name": "Cast", "color": (80, 120, 160)}]
-_NOT_SPEAKER_PREFIXES = frozenset(
+_HEADING_FIRST = frozenset(
     {
         "note",
         "tip",
@@ -49,7 +49,6 @@ _NOT_SPEAKER_PREFIXES = frozenset(
         "shot",
         "chapter",
         "act",
-        "count",
         "rule",
         "lesson",
         "end",
@@ -66,6 +65,7 @@ _NOT_SPEAKER_PREFIXES = frozenset(
 _NAME_PARTICLES = frozenset(
     {"de", "da", "van", "von", "der", "den", "di", "del", "della", "of", "the", "y", "la", "le", "du", "st", "saint", "bin", "ibn", "al"}
 )
+_SPEAKER_SPLIT_RE = re.compile(r"^(?P<name>[^:]{1,80}?)\s*:\s+(?P<line>.+)$")
 
 
 def visible_cast(characters: list[dict[str, Any]] | None, *, planned_count: int | None = None) -> tuple[list[dict[str, Any]], int]:
@@ -213,20 +213,39 @@ def extras_overlay_text(extras: int, *, width: int) -> str:
 
 
 def _remainder_after_folded_prefix(text: str, prefix: str) -> str | None:
-    """Drop a case-insensitive `prefix:` using original-string indices."""
+    """Drop a case-insensitive name plus colon using original-string indices.
+
+    ß/ss and other casefold expansions change character counts, so this walks
+    source glyphs until the folded prefix equals the folded name. Length-only
+    matching would treat same-length names such as Lina Reed and Theo Reed as
+    interchangeable.
+    """
     source = str(text or "")
-    needle = str(prefix or "").casefold() + ":"
-    folded = source.casefold()
-    if not needle or not folded.startswith(needle):
+    name = str(prefix or "").casefold()
+    if not name:
         return None
     origin = 0
-    consumed = 0
-    while origin < len(source) and consumed < len(needle):
-        consumed += len(source[origin].casefold())
+    consumed = ""
+    while origin < len(source) and consumed != name:
+        trial = consumed + source[origin].casefold()
         origin += 1
-    if consumed != len(needle):
+        if trial == name:
+            consumed = trial
+            break
+        if not name.startswith(trial):
+            return None
+        consumed = trial
+    if consumed != name:
         return None
-    return source[origin:].lstrip(" :")
+    while origin < len(source) and source[origin].isspace():
+        origin += 1
+    if origin >= len(source) or source[origin] != ":":
+        return None
+    origin += 1
+    while origin < len(source) and source[origin].isspace():
+        origin += 1
+    rest = source[origin:]
+    return rest or None
 
 
 def _speaker_from_cast_prefix(raw: str, characters: list[dict[str, Any]] | None) -> tuple[str | None, str]:
@@ -246,7 +265,7 @@ def _speaker_from_cast_prefix(raw: str, characters: list[dict[str, Any]] | None)
 
 
 def _looks_like_person_name(prefix: str) -> bool:
-    """Accept proper names, including particles and accents. Reject headings."""
+    """Accept proper names, titles, particles, and accents. Reject headings."""
     words = [part for part in re.split(r"[\s.]+", str(prefix or "").strip()) if part]
     if not words or len(words) > 8:
         return False
@@ -258,7 +277,7 @@ def _looks_like_person_name(prefix: str) -> bool:
         folded = core.casefold()
         if folded in _NAME_PARTICLES:
             continue
-        if folded in _NOT_SPEAKER_PREFIXES:
+        if name_words == 0 and folded in _HEADING_FIRST:
             return False
         if core[0].isupper():
             name_words += 1
@@ -273,12 +292,12 @@ def parse_spoken_caption(text: str, characters: list[dict[str, Any]] | None = No
     named, rest = _speaker_from_cast_prefix(raw, characters)
     if named:
         return named, rest
-    marker = raw.find(": ")
-    if marker < 1:
+    match = _SPEAKER_SPLIT_RE.match(raw)
+    if not match:
         return None, raw
-    speaker = raw[:marker].strip()
-    line = raw[marker + 2 :].strip()
-    if not speaker or not line:
+    speaker = match.group("name").strip()
+    line = match.group("line").strip()
+    if not speaker or not line or ":" in speaker:
         return None, raw
     if _looks_like_person_name(speaker):
         return speaker[:80], line

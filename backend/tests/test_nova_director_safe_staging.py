@@ -89,6 +89,12 @@ def test_speaker_caption_matches_named_cast_member():
     )
     assert speaker_index_for_caption("Calder Finch: Four leans toward the channel.", SIX) == 3
     assert speaker_index_for_caption("Unknown: hello", SIX) is None
+    assert parse_spoken_caption("Lina Reed: Six, and the lesson is done.", SIX) == (
+        "Lina Reed",
+        "Six, and the lesson is done.",
+    )
+    assert speaker_index_for_caption("Lina Reed: Six, and the lesson is done.", SIX) == 5
+    assert parse_spoken_caption("Remy Cole: Five is the last red mark.", SIX)[0] == "Remy Cole"
 
 
 def test_long_speaker_name_is_not_reassigned_to_another_cast_member():
@@ -145,6 +151,15 @@ def test_instructional_colon_is_not_treated_as_a_speaker():
     assert parse_spoken_caption(heading) == (None, heading)
     assert parse_spoken_caption("Time:10:30") == (None, "Time:10:30")
     assert parse_spoken_caption("HTTP://example.com") == (None, "HTTP://example.com")
+    assert parse_spoken_caption("Step:1: Count with me.") == (None, "Step:1: Count with me.")
+    assert parse_spoken_caption("Mira Quill : Six buoys mark the harbor path.") == (
+        "Mira Quill",
+        "Six buoys mark the harbor path.",
+    )
+    assert parse_spoken_caption("The Count: The lamp is lit.") == ("The Count", "The lamp is lit.")
+    rows = attributed_dialogue(["The Count: The lamp is lit."], SIX)
+    assert rows[0].startswith("The Count:")
+    assert "Mira Quill:" not in rows[0]
     rows = attributed_dialogue([raw], SIX)
     assert rows[0].startswith("Mira Quill:")
     assert "one, then two" in rows[0]
