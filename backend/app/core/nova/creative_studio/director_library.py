@@ -467,6 +467,7 @@ def draw_imported_frame(
     """Composite imported stills with measured wrap. Not photoreal. Not Magical Forest."""
     from app.core.nova.creative_studio.director_motion import (
         _draw_character,
+        clamp_overlay_bars,
         safe_cast_slots,
         speaker_index_for_caption,
         text_line_step,
@@ -545,21 +546,24 @@ def draw_imported_frame(
             size -= 1
             font = load_font(size)
             lines = wrap_text_to_width(draw, text, font, usable, rows)
-        if any("…" in line for line in lines) and rows < 3:
+        if any("…" in line for line in lines) and rows < 3 and height >= 360:
             return _fit(text, start, minimum, 3)
         return font, lines
 
-    title_font, title_lines = _fit(title, max(15, min(28, height // 22)), 13, 2)
-    cap_font, cap_lines = _fit(caption, max(13, min(24, height // 24)), 12, 2)
-    cta_font, cta_lines = _fit(cta, max(12, min(20, height // 28)), 11, 2) if cta else (load_font(12), [])
+    fit_rows = 2 if height >= 320 else 1
+    title_font, title_lines = _fit(title, max(15, min(28, height // 22)), 13, fit_rows)
+    cap_font, cap_lines = _fit(caption, max(13, min(24, height // 24)), 12, fit_rows)
+    cta_font, cta_lines = _fit(cta, max(12, min(20, height // 28)), 11, fit_rows) if cta else (load_font(12), [])
     title_h = text_line_step(draw, title_font, minimum=max(18, height // 28))
     cap_h = text_line_step(draw, cap_font, minimum=max(18, height // 30))
     cta_h = text_line_step(draw, cta_font, minimum=max(18, height // 30))
     bar_h = 10 + len(title_lines) * title_h + 10
-    bar_h = max(bar_h, 56)
+    bar_h = max(bar_h, min(56, max(24, height // 8)))
     footer_h = 10 + len(cap_lines) * cap_h + len(cta_lines) * cta_h + 8
     cap_top = max(bar_h + 8, height - footer_h)
     caption_bar = height - cap_top
+    bar_h, caption_bar = clamp_overlay_bars(height, bar_h, caption_bar)
+    cap_top = height - caption_bar
     if rig:
         from app.core.nova.creative_studio.director_motion import visible_cast
 
@@ -600,14 +604,20 @@ def draw_imported_frame(
     draw.rectangle((0, 0, width, bar_h), fill=(16, 14, 12))
     y = 8
     for line in title_lines:
+        if y + title_h > bar_h:
+            break
         draw.text((margin, y), line, fill=(250, 248, 242), font=title_font)
         y += title_h
     draw.rectangle((0, cap_top, width, height), fill=(16, 14, 12))
     y = cap_top + 6
     for line in cap_lines:
+        if y + cap_h > height:
+            break
         draw.text((margin, y), line, fill=(250, 248, 242), font=cap_font)
         y += cap_h
     for line in cta_lines:
+        if y + cta_h > height:
+            break
         draw.text((margin, y), line, fill=(244, 213, 141), font=cta_font)
         y += cta_h
     return canvas

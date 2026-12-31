@@ -10,6 +10,7 @@ from app.core.nova.creative_studio.director_acceptance import FIXTURES, _session
 from app.core.nova.creative_studio.director_motion import (
     assemble_talking_clip,
     attributed_dialogue,
+    clamp_overlay_bars,
     draw_motion_frame,
     parse_spoken_caption,
     safe_cast_slots,
@@ -43,6 +44,26 @@ def test_safe_cast_slots_six_characters_do_not_overlap_or_leave_frame():
     for i, slot in enumerate(slots):
         for other in slots[i + 1 :]:
             assert not _boxes_overlap(slot["box"], other["box"]), (slot["box"], other["box"])
+
+
+def test_safe_cast_slots_keeps_band_when_overlays_are_taller_than_frame():
+    width, height = 320, 180
+    title_bar, caption_bar = clamp_overlay_bars(height, 120, 90)
+    assert title_bar + caption_bar + 36 <= height - 16
+    slots = safe_cast_slots(
+        2,
+        width=width,
+        height=height,
+        title_bar=120,
+        caption_bar=90,
+        relative_heights=[1.0, 1.18],
+    )
+    assert len(slots) == 2
+    for slot in slots:
+        _left, top, _right, bottom = slot["box"]
+        assert top >= title_bar - 8
+        assert bottom <= height - caption_bar + 8
+        assert bottom > top
 
 
 def test_session_fixture_does_not_replace_attributed_captions_with_prompt():
@@ -82,6 +103,19 @@ def test_long_speaker_name_is_not_reassigned_to_another_cast_member():
     assert "Mira Quill:" not in rows[0]
     cast = [{"name": long_name, "color": (216, 140, 88)}, *SIX]
     assert speaker_index_for_caption(caption, cast) == 0
+
+
+def test_instructional_colon_is_not_treated_as_a_speaker():
+    raw = "Count with me: one, then two."
+    assert parse_spoken_caption(raw) == (None, raw)
+    assert parse_spoken_caption("Note: six buoys mark the harbor path.") == (
+        None,
+        "Note: six buoys mark the harbor path.",
+    )
+    rows = attributed_dialogue([raw], SIX)
+    assert rows[0].startswith("Mira Quill:")
+    assert "one, then two" in rows[0]
+    assert speaker_index_for_caption(raw, SIX) is None
 
 
 def test_commercial_lesson_is_not_routed_to_childrens_story():
@@ -153,6 +187,44 @@ def test_wrapped_title_bar_does_not_cover_cast_heads():
     for x in range(0, 960, 3):
         for y in range(0, bar_end):
             assert frame.getpixel((x, y)) not in wardrobe
+
+
+def test_short_preview_with_cta_keeps_cast_out_of_overlay_bars():
+    frame = draw_motion_frame(
+        width=320,
+        height=180,
+        palette=((36, 64, 96), (212, 176, 112)),
+        title="Harbor Tide Lesson — six friends count the buoys along the evening channel",
+        caption="Mira Quill: Six buoys mark the harbor path.",
+        characters=SIX[:2],
+        t=0.4,
+        duration=2.0,
+        shot_index=0,
+        shot_count=2,
+        fade=1.0,
+        mouth=0.5,
+        cta="Shop Harbor Lamp Co tonight",
+    )
+    bar_color = (16, 14, 12)
+    top_end = 0
+    for y in range(frame.size[1]):
+        if frame.getpixel((8, y)) == bar_color:
+            top_end = y + 1
+        else:
+            break
+    bottom_start = frame.size[1]
+    for y in range(frame.size[1] - 1, -1, -1):
+        if frame.getpixel((8, y)) == bar_color:
+            bottom_start = y
+        else:
+            break
+    wardrobe = {tuple(character["color"]) for character in SIX[:2]}
+    for x in range(0, 320, 3):
+        for y in range(0, top_end):
+            assert frame.getpixel((x, y)) not in wardrobe
+        for y in range(bottom_start, 180):
+            assert frame.getpixel((x, y)) not in wardrobe
+    assert top_end + (180 - bottom_start) < 180 - 24
 
 
 def test_timed_speech_cues_keep_speaker_prefix():

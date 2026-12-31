@@ -34,8 +34,13 @@ from app.core.nova.creative_studio.director_media import (
 from app.core.nova.creative_studio.director_protect import assert_fixture_is_original
 
 MOTION_VISIBLE_CAST = 6
+MIN_CAST_BAND = 36
 _DEFAULT_CAST = [{"name": "Cast", "color": (80, 120, 160)}]
-_SPEAKER_CAPTION_RE = re.compile(r"^([A-Za-z][A-Za-z0-9 .'-]{0,79}):\s+(.+)$")
+# Proper names only: each word capitalized. Rejects "Count with me: …".
+_SPEAKER_CAPTION_RE = re.compile(r"^([A-Z][A-Za-z0-9'-]*(?:[ .]+[A-Z][A-Za-z0-9'-]*){0,4}):\s+(.+)$")
+_NOT_SPEAKER_PREFIXES = frozenset(
+    {"note", "tip", "warning", "hint", "remember", "try", "step", "scene", "shot", "chapter", "act", "count", "rule", "lesson"}
+)
 
 
 def visible_cast(characters: list[dict[str, Any]] | None, *, planned_count: int | None = None) -> tuple[list[dict[str, Any]], int]:
@@ -181,17 +186,38 @@ def extras_overlay_text(extras: int, *, width: int) -> str:
     return f"+{extras} more planned, not dropped"
 
 
-def parse_spoken_caption(text: str) -> tuple[str | None, str]:
-    """Split 'Name: line' captions. Unattributed text is returned unchanged."""
+def _speaker_from_cast_prefix(raw: str, characters: list[dict[str, Any]] | None) -> tuple[str | None, str]:
+    """Match a known cast name even when it is longer than the regex allows."""
+    text = " ".join(str(raw or "").split())
+    best: tuple[str, str] | None = None
+    for character in characters or []:
+        name = " ".join(str(character.get("name") or "").split())
+        if not name:
+            continue
+        if text.casefold().startswith(name.casefold() + ":"):
+            rest = text[len(name) :].lstrip(" :")
+            if rest and (best is None or len(name) > len(best[0])):
+                best = (name, rest)
+    if best:
+        return best
+    return None, text
+
+
+def parse_spoken_caption(text: str, characters: list[dict[str, Any]] | None = None) -> tuple[str | None, str]:
+    """Split 'Name: line' captions. Instructional colons stay unattributed."""
     raw = " ".join(str(text or "").split())
+    named, rest = _speaker_from_cast_prefix(raw, characters)
+    if named:
+        return named, rest
     match = _SPEAKER_CAPTION_RE.match(raw)
-    if match:
-        return match.group(1).strip(), match.group(2).strip()
-    if ": " in raw:
-        prefix, rest = raw.split(": ", 1)
-        if prefix[:1].isalpha() and rest.strip():
-            return prefix.strip()[:80], rest.strip()
-    return None, raw
+    if not match:
+        return None, raw
+    speaker = match.group(1).strip()
+    line = match.group(2).strip()
+    first = speaker.split()[0].casefold() if speaker else ""
+    if first in _NOT_SPEAKER_PREFIXES:
+        return None, raw
+    return speaker, line
 
 
 def voice_kind_label(speech: dict[str, Any] | None) -> str:
@@ -217,7 +243,7 @@ def attributed_dialogue(captions: list[str], characters: list[dict[str, Any]] | 
     cast = list(characters or [])
     rows: list[str] = []
     for index, text in enumerate(captions or []):
-        speaker, line = parse_spoken_caption(text)
+        speaker, line = parse_spoken_caption(text, cast)
         if speaker:
             rows.append(format_spoken_caption(speaker, line))
             continue
@@ -232,7 +258,7 @@ def attributed_dialogue(captions: list[str], characters: list[dict[str, Any]] | 
 
 
 def speaker_index_for_caption(caption: str, characters: list[dict[str, Any]]) -> int | None:
-    speaker, _line = parse_spoken_caption(caption)
+    speaker, _line = parse_spoken_caption(caption, characters)
     if not speaker:
         return None
     wanted = speaker.casefold()
@@ -241,6 +267,22 @@ def speaker_index_for_caption(caption: str, characters: list[dict[str, Any]]) ->
         if name and name.casefold() == wanted:
             return index
     return None
+
+
+def clamp_overlay_bars(height: int, title_bar: int, caption_bar: int, *, min_cast: int = MIN_CAST_BAND) -> tuple[int, int]:
+    """Shrink overlays so a cast band remains. Never expand bodies into painted bars."""
+    frame_h = max(1, int(height))
+    title = max(0, int(title_bar))
+    caption = max(0, int(caption_bar))
+    available = max(0, frame_h - 16)
+    if title + caption + min_cast <= available:
+        return title, caption
+    budget = max(0, available - min_cast)
+    total = title + caption
+    if total <= 0:
+        return 0, 0
+    title_share = int(round(budget * (title / total)))
+    return title_share, budget - title_share
 
 
 def puppet_extent(scale: int) -> tuple[int, int, int, int]:
@@ -262,11 +304,12 @@ def safe_cast_slots(
 ) -> list[dict[str, Any]]:
     """Non-overlapping lanes with visible heads and feet. Size-aware for up to six."""
     n = max(1, min(int(count), MOTION_VISIBLE_CAST))
+    title_bar, caption_bar = clamp_overlay_bars(height, title_bar, caption_bar)
     usable_top = max(8, int(title_bar) + 6)
-    usable_bottom = min(int(height) - 8, int(height) - max(24, int(caption_bar)) - 6)
-    if usable_bottom - usable_top < 36:
-        usable_top = 8
-        usable_bottom = int(height) - 8
+    usable_bottom = min(int(height) - 8, int(height) - max(8, int(caption_bar)) - 6)
+    if usable_bottom - usable_top < MIN_CAST_BAND:
+        usable_top = max(0, min(usable_top, (int(height) - MIN_CAST_BAND) // 2))
+        usable_bottom = min(int(height), usable_top + MIN_CAST_BAND)
     usable_h = max(36, usable_bottom - usable_top)
     usable_left = 10
     usable_right = int(width) - 10
@@ -668,13 +711,17 @@ def draw_motion_frame(
     extras_font = _font(max(12, height // 32))
     cap_font = _font(max(13, min(24, height // 24)))
     cta_font = _font(max(12, min(20, height // 28)))
-    title_lines = wrap_text_to_width(draw, title, title_font, usable, 2)
+    title_rows = 2 if height >= 320 else 1
+    shot_rows = 2 if height >= 400 else 1
+    cap_rows = 2 if height >= 320 else 1
+    cta_rows = 2 if height >= 400 else 1
+    title_lines = wrap_text_to_width(draw, title, title_font, usable, title_rows)
     shot_lines = wrap_text_to_width(
         draw,
         f"Shot {shot_index + 1}/{shot_count} · original puppet keyframes",
         shot_font,
         usable,
-        2,
+        shot_rows,
     )
     extras_line = extras_overlay_text(extras, width=width)
     extras_lines = wrap_text_to_width(draw, extras_line, extras_font, usable, 1) if extras_line else []
@@ -682,13 +729,15 @@ def draw_motion_frame(
     shot_h = text_line_step(draw, shot_font, minimum=max(16, height // 32))
     extras_h = text_line_step(draw, extras_font, minimum=max(16, height // 36))
     bar_h = 10 + len(title_lines) * title_h + len(shot_lines) * shot_h + len(extras_lines) * extras_h + 10
-    bar_h = max(bar_h, 64)
-    cap_lines = wrap_text_to_width(draw, caption, cap_font, usable, 2)
-    cta_lines = wrap_text_to_width(draw, cta, cta_font, usable, 2) if cta else []
+    bar_h = max(bar_h, min(64, max(24, height // 8)))
+    cap_lines = wrap_text_to_width(draw, caption, cap_font, usable, cap_rows)
+    cta_lines = wrap_text_to_width(draw, cta, cta_font, usable, cta_rows) if cta else []
     cap_line_h = text_line_step(draw, cap_font, minimum=max(18, height // 30))
     cap_h = 10 + (len(cap_lines) + len(cta_lines)) * cap_line_h + 8
     cap_top = max(bar_h + 8, height - cap_h)
     caption_bar = height - cap_top
+    bar_h, caption_bar = clamp_overlay_bars(height, bar_h, caption_bar)
+    cap_top = height - caption_bar
     slots = safe_cast_slots(n, width=width, height=height, title_bar=bar_h, caption_bar=caption_bar, relative_heights=relative)
     sun_x = int(width * (0.15 + 0.7 * (t / max(duration, 0.1)))) + pan
     sun_y = int(height * 0.18) + cam_y
@@ -731,25 +780,30 @@ def draw_motion_frame(
     draw.rectangle((0, 0, width, bar_h), fill=(16, 14, 12))
     y = 8
     for line in title_lines:
+        if y + title_h > bar_h:
+            break
         draw.text((margin, y), line, fill=(250, 248, 242), font=title_font)
         y += title_h
     for line in shot_lines:
+        if y + shot_h > bar_h:
+            break
         draw.text((margin, y), line, fill=(230, 220, 200), font=shot_font)
         y += shot_h
     for line in extras_lines:
+        if y + extras_h > bar_h:
+            break
         draw.text((margin, y), line, fill=(244, 213, 141), font=extras_font)
         y += extras_h
-    cap_lines = wrap_text_to_width(draw, caption, cap_font, usable, 2)
-    cta_lines = wrap_text_to_width(draw, cta, cta_font, usable, 2) if cta else []
-    cap_line_h = text_line_step(draw, cap_font, minimum=max(18, height // 30))
-    cap_h = 10 + (len(cap_lines) + len(cta_lines)) * cap_line_h + 8
-    cap_top = max(bar_h + 8, height - cap_h)
     draw.rectangle((0, cap_top, width, height), fill=(16, 14, 12))
     y = cap_top + 6
     for line in cap_lines:
+        if y + cap_line_h > height:
+            break
         draw.text((margin, y), line, fill=(250, 248, 242), font=cap_font)
         y += cap_line_h
     for line in cta_lines:
+        if y + cap_line_h > height:
+            break
         draw.text((margin, y), line, fill=(244, 213, 141), font=cta_font)
         y += cap_line_h
     if fade < 0.999:

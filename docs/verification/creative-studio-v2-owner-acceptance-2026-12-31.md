@@ -229,5 +229,7 @@ PR #757 Bugbot on `da24a370` found five issues. Autofix was **not** used (spend 
 | Medium | `_guess_category` mapped any `lesson` substring to `childrens_story` before commercial/movie | Removed the `lesson` needle; `educational cartoon` still maps to children's story |
 | Low | Imported-still encode omitted `voice_kind` | All three encode branches now set `voice_kind` via `voice_kind_label` |
 | Medium | Reserved title bar could be shorter than the painted wrap | Motion and imported-still frames measure wrap first, then place cast slots using that bar height |
+| Medium | Measured bars could collapse the cast band and `safe_cast_slots` fell back to the full frame | `clamp_overlay_bars` keeps a 36px cast band; overlay paint uses the clamped heights |
+| Medium | Instructional `Count with me:` / `Note:` prefixes were treated as speakers | Speaker parse requires capitalized proper names or a known cast prefix |
 
-Regression tests: path-traversal rollback, unauthorized rollback, long speaker names, commercial+lesson category, voice_kind on imported still, heads vs painted title bar.
+Regression tests: path-traversal rollback, unauthorized rollback, long speaker names, instructional colons, overlay clamp on short CTA frames, commercial+lesson category, voice_kind on imported still, heads vs painted title bar.
