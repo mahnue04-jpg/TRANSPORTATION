@@ -227,3 +227,78 @@ def test_rehearsal_manifest_owner_association(tmp_path, monkeypatch):
     rolled = rollback_rehearsal_copy("owner-a", copied["rehearsal_id"])
     assert rolled["rolled_back"] is True
     assert not folder.exists()
+
+
+def test_rehearsal_rollback_incomplete_copy_without_manifest(tmp_path, monkeypatch):
+    import json
+
+    from app.core.nova.creative_studio.director_rehearsal import RehearsalError
+
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_REHEARSAL_AUTHORIZED", "true")
+    empty_id = "rehearsal_aaaaaaaaaaaa"
+    empty = rehearsal_folder("owner-a", empty_id)
+    empty.mkdir(parents=True)
+    with pytest.raises(RehearsalError) as missing_manifest:
+        verify_rehearsal_checksums("owner-a", empty_id)
+    assert missing_manifest.value.code == "REHEARSAL_NOT_FOUND"
+    rolled_empty = rollback_rehearsal_copy("owner-a", empty_id)
+    assert rolled_empty["rolled_back"] is True
+    assert not empty.exists()
+
+    locked_id = "rehearsal_bbbbbbbbbbbb"
+    locked = rehearsal_folder("owner-a", locked_id)
+    locked.mkdir(parents=True)
+    (locked / "original-locked.json").write_text(
+        json.dumps({"id": "sess_harbor", "owner_id": "owner-a", "title": "Harbor Lamp Co evening"}),
+        encoding="utf-8",
+    )
+    rolled_locked = rollback_rehearsal_copy("owner-a", locked_id)
+    assert rolled_locked["rolled_back"] is True
+    assert rolled_locked["source_session_id"] == "sess_harbor"
+    assert not locked.exists()
+
+    extra_id = "rehearsal_cccccccccccc"
+    extra = rehearsal_folder("owner-a", extra_id)
+    extra.mkdir(parents=True)
+    (extra / "extra.bin").write_bytes(b"nope")
+    with pytest.raises(RehearsalError) as refused:
+        rollback_rehearsal_copy("owner-a", extra_id)
+    assert refused.value.code == "REHEARSAL_PATH_REFUSED"
+    assert extra.exists()
+
+    mismatch_id = "rehearsal_dddddddddddd"
+    mismatch = rehearsal_folder("owner-a", mismatch_id)
+    mismatch.mkdir(parents=True)
+    (mismatch / "original-locked.json").write_text(
+        json.dumps({"id": "sess_other", "owner_id": "owner-b", "title": "Harbor Lamp Co evening"}),
+        encoding="utf-8",
+    )
+    with pytest.raises(RehearsalError) as owner_err:
+        rollback_rehearsal_copy("owner-a", mismatch_id)
+    assert owner_err.value.code == "REHEARSAL_OWNER_MISMATCH"
+    assert mismatch.exists()
+
+
+def test_create_rehearsal_copy_cleans_failed_write(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_REHEARSAL_AUTHORIZED", "true")
+    director = CreativeDirector()
+    raw = _harbor_session(director)
+    real_write = Path.write_bytes
+
+    def boom(self, data):
+        if self.name == "original-locked.json":
+            raise OSError("disk full")
+        return real_write(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", boom)
+    with pytest.raises(OSError):
+        create_rehearsal_copy(
+            raw,
+            owner_id="owner-a",
+            authorize_owner_rehearsal=True,
+            confirm_fictional_only=True,
+        )
+    owner_root = rehearsal_root() / "owner-a"
+    assert not owner_root.exists() or list(owner_root.iterdir()) == []

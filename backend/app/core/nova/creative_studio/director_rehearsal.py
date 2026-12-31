@@ -30,6 +30,7 @@ REHEARSAL_AUTH_ENV = "NOVA_CREATIVE_DIRECTOR_REHEARSAL_AUTHORIZED"
 _TRUE = {"1", "true", "yes", "on"}
 _OWNER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 _REHEARSAL_ID_RE = re.compile(r"^rehearsal_[0-9a-f]{12}$")
+_REHEARSAL_COPY_NAMES = frozenset({"original-locked.json", "rehearsal-session.json", "manifest.json"})
 
 
 class RehearsalError(Exception):
@@ -107,6 +108,45 @@ def _assert_manifest_association(manifest: dict[str, Any], owner_id: str, rehear
         raise RehearsalError("REHEARSAL_ID_INVALID", "That rehearsal id is not a valid isolated copy id.")
     if not str(manifest.get("source_session_id") or "").strip():
         raise RehearsalError("REHEARSAL_SOURCE_MISSING", "The rehearsal manifest is missing its source session id.")
+
+
+def _copy_folder_source_id(folder: Path, owner_id: str, rehearsal_id: str) -> str | None:
+    """Inspect a bounded rehearsal folder. Refuse extras, symlinks, and owner mismatch."""
+    source_id = None
+    for child in folder.iterdir():
+        if child.is_symlink() or not child.is_file() or child.name not in _REHEARSAL_COPY_NAMES:
+            raise RehearsalError(
+                "REHEARSAL_PATH_REFUSED",
+                "Rehearsal rollback will only remove an isolated copy folder.",
+            )
+        try:
+            payload = json.loads(child.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        file_owner = str(payload.get("owner_id") or "").strip()
+        if file_owner and file_owner != str(owner_id).strip():
+            raise RehearsalError(
+                "REHEARSAL_OWNER_MISMATCH",
+                "That rehearsal copy belongs to a different isolated owner.",
+            )
+        if child.name == "rehearsal-session.json":
+            rid = str(payload.get("id") or payload.get("rehearsal_id") or "").strip()
+            if rid and rid != str(rehearsal_id).strip():
+                raise RehearsalError("REHEARSAL_ID_INVALID", "That rehearsal id is not a valid isolated copy id.")
+            source = str(payload.get("source_session_id") or "").strip()
+            if source:
+                source_id = source
+        elif child.name == "original-locked.json":
+            source = str(payload.get("id") or "").strip()
+            if source and not source_id:
+                source_id = source
+        elif child.name == "manifest.json":
+            source = str(payload.get("source_session_id") or "").strip()
+            if source:
+                source_id = source
+    return source_id
 
 
 def _now() -> str:
@@ -191,71 +231,73 @@ def create_rehearsal_copy(
     if folder.exists():
         raise RehearsalError("REHEARSAL_ID_COLLISION", "A rehearsal copy already uses that id.")
     folder.mkdir(parents=True, exist_ok=True)
-
-    snapshot = _plan_only(session)
-    original = {
-        **snapshot,
-        "copied_at": _now(),
-        "immutable": True,
-        "family_media": False,
-    }
-    original_bytes = _json_bytes(original)
-    original_path = folder / "original-locked.json"
-    original_path.write_bytes(original_bytes)
-    original_path.chmod(0o444)
-
-    rehearsal_session = {
-        "id": copy_id,
-        "source_session_id": source_id,
-        "owner_id": owner_id,
-        "studio_project_id": None,
-        "title": f"[REHEARSAL] {title}"[:200],
-        "category": session.get("category"),
-        "plan": json.loads(json.dumps(plan, default=str)),
-        "prompt": session.get("prompt"),
-        "metadata": {
-            "rehearsal_copy": True,
-            "source_session_id": source_id,
+    try:
+        snapshot = _plan_only(session)
+        original = {
+            **snapshot,
+            "copied_at": _now(),
+            "immutable": True,
             "family_media": False,
-            "protected_owner_project": False,
-        },
-        "status": "rehearsal",
-        "created_at": _now(),
-    }
-    if str(rehearsal_session["title"]).lower().startswith("[rehearsal] magical") or is_protected_project(title=rehearsal_session["title"]):
-        shutil.rmtree(folder, ignore_errors=True)
-        raise ProtectedProjectError("PROTECTED_PROJECT", "Protected titles cannot be rehearsal-copied.")
-    copy_bytes = _json_bytes(rehearsal_session)
-    copy_path = folder / "rehearsal-session.json"
-    copy_path.write_bytes(copy_bytes)
+        }
+        original_bytes = _json_bytes(original)
+        original_path = folder / "original-locked.json"
+        original_path.write_bytes(original_bytes)
+        original_path.chmod(0o444)
 
-    manifest = {
-        "rehearsal_id": copy_id,
-        "source_session_id": source_id,
-        "owner_id": owner_id,
-        "created_at": _now(),
-        "locked": True,
-        "family_media": False,
-        "binary_media_copied": False,
-        "original_sha256": _sha256_bytes(original_bytes),
-        "copy_sha256": _sha256_bytes(copy_bytes),
-        "original_path": str(original_path),
-        "copy_path": str(copy_path),
-        "rollback": "delete this rehearsal folder only; originals stay",
-    }
-    manifest_path = folder / "manifest.json"
-    manifest_path.write_bytes(_json_bytes(manifest))
-    manifest_path.chmod(0o444)
-    return {
-        "ok": True,
-        "rehearsal_id": copy_id,
-        "source_session_id": source_id,
-        "folder": str(folder),
-        "manifest": manifest,
-        "immutable_original": True,
-        "family_media": False,
-        "message": "Fictional rehearsal copy created with a locked checksum manifest. Originals were not modified.",
-    }
+        rehearsal_session = {
+            "id": copy_id,
+            "source_session_id": source_id,
+            "owner_id": owner_id,
+            "studio_project_id": None,
+            "title": f"[REHEARSAL] {title}"[:200],
+            "category": session.get("category"),
+            "plan": json.loads(json.dumps(plan, default=str)),
+            "prompt": session.get("prompt"),
+            "metadata": {
+                "rehearsal_copy": True,
+                "source_session_id": source_id,
+                "family_media": False,
+                "protected_owner_project": False,
+            },
+            "status": "rehearsal",
+            "created_at": _now(),
+        }
+        if str(rehearsal_session["title"]).lower().startswith("[rehearsal] magical") or is_protected_project(title=rehearsal_session["title"]):
+            raise ProtectedProjectError("PROTECTED_PROJECT", "Protected titles cannot be rehearsal-copied.")
+        copy_bytes = _json_bytes(rehearsal_session)
+        copy_path = folder / "rehearsal-session.json"
+        copy_path.write_bytes(copy_bytes)
+
+        manifest = {
+            "rehearsal_id": copy_id,
+            "source_session_id": source_id,
+            "owner_id": owner_id,
+            "created_at": _now(),
+            "locked": True,
+            "family_media": False,
+            "binary_media_copied": False,
+            "original_sha256": _sha256_bytes(original_bytes),
+            "copy_sha256": _sha256_bytes(copy_bytes),
+            "original_path": str(original_path),
+            "copy_path": str(copy_path),
+            "rollback": "delete this rehearsal folder only; originals stay",
+        }
+        manifest_path = folder / "manifest.json"
+        manifest_path.write_bytes(_json_bytes(manifest))
+        manifest_path.chmod(0o444)
+        return {
+            "ok": True,
+            "rehearsal_id": copy_id,
+            "source_session_id": source_id,
+            "folder": str(folder),
+            "manifest": manifest,
+            "immutable_original": True,
+            "family_media": False,
+            "message": "Fictional rehearsal copy created with a locked checksum manifest. Originals were not modified.",
+        }
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
 
 
 def load_rehearsal_manifest(owner_id: str, rehearsal_id: str) -> dict[str, Any]:
@@ -287,8 +329,15 @@ def rollback_rehearsal_copy(owner_id: str, rehearsal_id: str) -> dict[str, Any]:
     folder = rehearsal_folder(owner_id, rehearsal_id)
     if not folder.exists() or not folder.is_dir():
         raise RehearsalError("REHEARSAL_NOT_FOUND", "That rehearsal copy was not found.", http_status=404)
-    manifest = load_rehearsal_manifest(owner_id, rehearsal_id)
-    source_id = manifest.get("source_session_id")
+    manifest_path = folder / "manifest.json"
+    if manifest_path.is_symlink():
+        raise RehearsalError("REHEARSAL_PATH_REFUSED", "Rehearsal copy folders cannot be symbolic links.")
+    if manifest_path.is_file():
+        manifest = load_rehearsal_manifest(owner_id, rehearsal_id)
+        source_id = manifest.get("source_session_id")
+        _copy_folder_source_id(folder, owner_id, rehearsal_id)
+    else:
+        source_id = _copy_folder_source_id(folder, owner_id, rehearsal_id)
     shutil.rmtree(folder)
     return {
         "ok": True,
