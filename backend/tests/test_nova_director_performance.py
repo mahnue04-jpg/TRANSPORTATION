@@ -330,3 +330,23 @@ def test_final_scene_pause_and_description_only_preview_lines():
         characters=SIX,
     )
     assert preview["dialogue"] == ["Mira Quill: Spoken.", "Theo Reed: Count the fog gap."]
+
+
+def test_empty_plan_placeholders_do_not_replace_storyboard_dialogue():
+    from app.core.nova.creative_studio.director_performance import scene_spoken_lines
+
+    placeholders = [
+        {"index": 1, "dialogue": "", "description": "Original planned beat 1 for Educational cartoon."},
+        {"index": 2, "dialogue": "", "description": "Original planned beat 2 for Educational cartoon."},
+    ]
+    assert scene_spoken_lines(placeholders) == []
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="educational_cartoon", prompt="Harbor Tide Lesson")
+    sid = session["id"]
+    director.apply_action("owner-a", sid, "update_plan", {"title": "Harbor Tide Lesson", "characters": SIX})
+    board = director.apply_action("owner-a", sid, "generate_storyboard", {})
+    plan = board.get("plan") or {}
+    spoken = " ".join(str(row.get("dialogue") or "") for row in plan.get("scenes") or [])
+    assert "Original planned beat" not in spoken
+    assert "Mira Quill" in spoken
+    assert "channel marks" in spoken

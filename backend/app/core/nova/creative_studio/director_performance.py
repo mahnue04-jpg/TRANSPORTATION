@@ -7,6 +7,7 @@ and not phoneme-accurate unless owner-provided word timing is present.
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from app.core.nova.creative_studio.director_protect import assert_fixture_is_original
@@ -317,13 +318,24 @@ def overlay_shot_edits(stored: list[dict[str, Any]] | None, generated: list[dict
     return merged
 
 
+PLACEHOLDER_BEAT_RE = re.compile(r"^Original planned beat \d+ for .+\.$", re.I)
+
+
+def scene_line_text(row: dict[str, Any] | None) -> str:
+    """Spoken text for a scene. Ignore `_empty_plan` beat placeholders."""
+    if not row:
+        return ""
+    dialogue = str(row.get("dialogue") or "").strip()
+    if dialogue:
+        return dialogue
+    description = str(row.get("description") or "").strip()
+    if description and not PLACEHOLDER_BEAT_RE.match(description):
+        return description
+    return ""
+
+
 def scene_spoken_lines(scenes: list[dict[str, Any]] | None) -> list[str]:
-    lines: list[str] = []
-    for row in scenes or []:
-        text = str(row.get("dialogue") or row.get("description") or "").strip()
-        if text:
-            lines.append(text)
-    return lines
+    return [text for row in (scenes or []) if (text := scene_line_text(row))]
 
 
 def scene_pause_map(scenes: list[dict[str, Any]] | None) -> dict[int, float]:
