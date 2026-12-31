@@ -194,7 +194,6 @@ def render_or_resume_longform(
         seconds = float(spec["duration_seconds"])
         cast = characters or [{"name": "Wren Solace", "color": (200, 148, 84)}]
         dialogue, timed = chapter_spoken_cues(spec, seconds, cast)
-        write_srt(chapter_dir / f"{spec['id']}.srt", timed)
         if video_path.exists():
             video_path.unlink()
         encoded = assemble_talking_clip(
@@ -219,6 +218,11 @@ def render_or_resume_longform(
             character_rig=character_rig,
             quality_class=quality_class,
         )
+        encoded_cues = []
+        for row in encoded.get("timed_cues") or []:
+            if isinstance(row, dict):
+                encoded_cues.append((float(row.get("start") or 0), float(row.get("end") or 0), str(row.get("text") or "")))
+        write_srt(chapter_dir / f"{spec['id']}.srt", encoded_cues or timed)
         if abs(float(encoded.get("duration_seconds") or 0) - spec["duration_seconds"]) > 2.0:
             raise DirectorMediaError(
                 "SEGMENT_DURATION",

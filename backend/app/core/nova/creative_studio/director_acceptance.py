@@ -430,6 +430,52 @@ def _quality_note(session: dict[str, Any], draft_message: str, imported_message:
     return draft_message
 
 
+def _cues_from_encoded(encoded: dict[str, Any], fallback: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
+    rows = encoded.get("timed_cues") or []
+    parsed = []
+    for row in rows:
+        if isinstance(row, dict):
+            parsed.append((float(row.get("start") or 0), float(row.get("end") or 0), str(row.get("text") or "")))
+    return parsed or fallback
+
+
+def _plan_preview_kwargs(session: dict[str, Any], *, seconds: float, fallback_lines: list[str], characters: list[dict[str, Any]]) -> dict[str, Any]:
+    from app.core.nova.creative_studio.director_performance import scene_pause_map
+
+    plan = session.get("plan") or {}
+    scenes = list(plan.get("scenes") or [])
+    dialogue = [str(row.get("dialogue") or "").strip() for row in scenes if str(row.get("dialogue") or "").strip()]
+    cues = plan.get("spoken_cues") or []
+    kwargs: dict[str, Any] = {}
+    if plan.get("shots"):
+        kwargs["shot_plan"] = list(plan.get("shots") or [])
+    pauses = scene_pause_map(scenes)
+    if pauses:
+        kwargs["reaction_pauses"] = pauses
+    if dialogue:
+        kwargs["captions"] = _timed_captions(dialogue, seconds)
+        kwargs["dialogue"] = dialogue
+    elif cues:
+        kwargs["captions"] = [(float(row.get("start") or 0), float(row.get("end") or 0), str(row.get("text") or "")) for row in cues]
+        kwargs["dialogue"] = [str(row.get("text") or "") for row in cues if str(row.get("text") or "").strip()] or fallback_lines
+    return kwargs
+
+
+def _merge_talking_plan(
+    session: dict[str, Any],
+    *,
+    seconds: float,
+    fallback_lines: list[str],
+    default_captions: list[tuple[float, float, str]],
+    characters: list[dict[str, Any]],
+) -> tuple[list[tuple[float, float, str]], list[str], dict[str, Any]]:
+    extras = _clip_imported_kwargs(session)
+    extras.update(_plan_preview_kwargs(session, seconds=seconds, fallback_lines=fallback_lines, characters=characters))
+    captions = extras.pop("captions", default_captions)
+    dialogue = extras.pop("dialogue", fallback_lines)
+    return captions, dialogue, extras
+
+
 def _timed_captions(captions: list[str], seconds: float) -> list[tuple[float, float, str]]:
     if not captions:
         return [(0.0, seconds, "Original illustrated scene")]
@@ -449,7 +495,13 @@ def _render_social(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     srt = work / f"{stem}.srt"
     seconds = _test_seconds(fx["seconds"])
     captions = _timed_captions(fx["captions"], seconds)
-    write_srt(srt, captions)
+    captions, dialogue, extras = _merge_talking_plan(
+        session,
+        seconds=seconds,
+        fallback_lines=list(fx["captions"]),
+        default_captions=captions,
+        characters=fx["characters"],
+    )
     probe = assemble_talking_clip(
         work=work / "encode",
         output=video,
@@ -460,12 +512,13 @@ def _render_social(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         title=fx["title"],
         characters=fx["characters"],
         captions=captions,
-        dialogue=list(fx["captions"]),
+        dialogue=dialogue,
         cta=fx["cta"],
         mood="bright",
         genre="instrumental",
-        **_clip_imported_kwargs(session),
+        **extras,
     )
+    write_srt(srt, _cues_from_encoded(probe, captions))
     evidence = motion_probe_frames(video, [0.2, min(0.9, seconds - 0.05), max(0.3, seconds - 0.15)], work / "frames")
     artifacts = [_artifact("video", video, probe), _artifact("caption", srt)]
     return {
@@ -500,8 +553,13 @@ def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         captions = _timed_captions(fx["captions"], seconds)
         video = work / f"{stem}-{planned}s.mp4"
         srt = work / f"{stem}-{planned}s.srt"
-        write_srt(srt, captions)
-        artifacts.append(_artifact("caption", srt, {"variant_seconds": planned}))
+        captions, dialogue, extras = _merge_talking_plan(
+            session,
+            seconds=seconds,
+            fallback_lines=list(fx["captions"]),
+            default_captions=captions,
+            characters=fx["characters"],
+        )
         probe = assemble_talking_clip(
             work=work / f"encode-{planned}",
             output=video,
@@ -512,12 +570,14 @@ def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
             title=fx["title"],
             characters=fx["characters"],
             captions=captions,
-            dialogue=list(fx["captions"]),
+            dialogue=dialogue,
             cta=fx["cta"],
             mood="bright",
             genre="cinematic",
-            **_clip_imported_kwargs(session),
+            **extras,
         )
+        write_srt(srt, _cues_from_encoded(probe, captions))
+        artifacts.append(_artifact("caption", srt, {"variant_seconds": planned}))
         artifacts.append(_artifact("video", video, probe))
         if planned == fx["seconds_variants"][0]:
             evidence = motion_probe_frames(video, [0.15, max(0.4, seconds / 2), max(0.5, seconds - 0.12)], work / "frames")
@@ -557,7 +617,13 @@ def _render_educational_cartoon(work: Path, session: dict[str, Any]) -> dict[str
     seconds = _test_seconds(fx["seconds"])
     lines = attributed_dialogue(list(fx["captions"]), list(fx["characters"]))
     captions = _timed_captions(lines, seconds)
-    write_srt(work / f"{stem}.srt", captions)
+    captions, dialogue, extras = _merge_talking_plan(
+        session,
+        seconds=seconds,
+        fallback_lines=lines,
+        default_captions=captions,
+        characters=fx["characters"],
+    )
     probe = assemble_talking_clip(
         work=work / "encode",
         output=video,
@@ -568,11 +634,12 @@ def _render_educational_cartoon(work: Path, session: dict[str, Any]) -> dict[str
         title=fx["title"],
         characters=fx["characters"],
         captions=captions,
-        dialogue=lines,
+        dialogue=dialogue,
         mood="warm",
         genre="instrumental",
-        **_clip_imported_kwargs(session),
+        **extras,
     )
+    write_srt(work / f"{stem}.srt", _cues_from_encoded(probe, captions))
     evidence = motion_probe_frames(video, [0.2, max(0.6, seconds / 2), max(0.8, seconds - 0.12)], work / "frames")
     sfx = work / f"{stem}-buoy.wav"
     write_score_wav(sfx, seconds=min(1.0, seconds), mood="bright", genre="instrumental")
@@ -617,7 +684,13 @@ def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
 
     lines = attributed_dialogue(list(fx["captions"] or ["Pip Quill: I folded a paper moon and set it on the hill."]), list(fx["characters"]))
     captions = _timed_captions(lines, seconds)
-    write_srt(work / "A03-pip-paper-moon.srt", captions)
+    captions, dialogue, extras = _merge_talking_plan(
+        session,
+        seconds=seconds,
+        fallback_lines=lines,
+        default_captions=captions,
+        characters=fx["characters"],
+    )
     probe = assemble_talking_clip(
         work=work / "encode",
         output=video,
@@ -628,11 +701,12 @@ def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         title=fx["title"],
         characters=fx["characters"],
         captions=captions,
-        dialogue=lines,
+        dialogue=dialogue,
         mood="warm",
         genre="instrumental",
-        **_clip_imported_kwargs(session),
+        **extras,
     )
+    write_srt(work / "A03-pip-paper-moon.srt", _cues_from_encoded(probe, captions))
     evidence = motion_probe_frames(video, [0.2, max(0.6, seconds / 2), max(0.8, seconds - 0.12)], work / "frames")
     return {
         "ok": True,

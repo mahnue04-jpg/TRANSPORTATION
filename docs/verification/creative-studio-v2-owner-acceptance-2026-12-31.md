@@ -437,3 +437,22 @@ Sampled frames (automatic, unique=6, not black): `q01-t1p5-wide-goal.png`, `q01-
 | 8 fps geometric puppets | still not photoreal motion |
 
 Next remaining gap after this pass: human playback of `Q01-harbor-tide-six.mp4` plus a later pass on prop/framing collisions and true performance if an owner-authorized $0 vocal/aligner ever exists. Do not merge, deploy, spend, or open family productions.
+
+## 16. Bugbot follow-up on `20c2a9fc` (no Autofix, no re-encode)
+
+PR #757 Bugbot filed 10 encode-path issues on the quality-pass commit. Autofix was **not** used (spend limit). Fixes land on `amicor/creative-studio-v2-camera-safety-review` with `[skip ci]`. The private 75s `Q01-harbor-tide-six.mp4` was **not** rerendered. Magical Forest / Kids Letters untouched. Spend **$0**.
+
+| Bugbot | Fix |
+|---|---|
+| Silent holds dropped; `shot_at` jumped to last shot | `build_shot_plan` keeps empty-caption reaction shots; `shot_at` uses last start≤t |
+| Short cues inverted after pause | Never invert; skip hold when remaining spoken span is too small; idempotent if holds exist |
+| Preview ignored edited shot plan | `_plan_preview_kwargs` / `_merge_talking_plan` pass stored shots, scene dialogue, and `reaction_pauses` into `assemble_talking_clip`; kinds overlay the rebuilt caption clock |
+| Storyboard kept stale approvals | `generate_storyboard` bumps `plan_version` and invalidates approvals |
+| Scene `reaction_pause` unused | `scene_pause_map` feeds `insert_reaction_pauses(..., after=)` |
+| Imported stills dropped `word_timing` | Still-motion encoder uses owner viseme windows; still **not** true lip sync |
+| Close scale ×1.22 broke safe slots | Extra close scale removed; slot scale stays as fitted |
+| 1-cast storyboard IndexError | `production_scenes` count = `max(1, min(6, len(lines)))` |
+| Sidecar SRT written before pauses | SRT written from `encoded["timed_cues"]` after assemble (educational, story, social, commercial, longform) |
+| `capture_intent` rewound next_action | Only advances from empty/choose/update_plan; chat intent uses `_bump_plan(reroute=False)` |
+
+Targeted tests in `test_nova_director_performance.py`: **13 passed**. No seven-suite rerun. No 1800s rerender. Human A/V and owner cinematic acceptance remain **NOT_RUN**. Live AI / singing / true lip sync remain **BLOCKED**.

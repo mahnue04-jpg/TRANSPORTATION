@@ -17,6 +17,10 @@ from app.core.nova.creative_studio.director_performance import (
     grounded_walk,
     insert_reaction_pauses,
     mouth_from_word_timing as timing_mouth,
+    overlay_shot_edits,
+    production_scenes,
+    scene_pause_map,
+    shot_at,
 )
 from app.core.nova.creative_studio.store import reset_store_for_tests
 
@@ -167,3 +171,107 @@ def test_word_timing_library_role_roundtrip(tmp_path: Path):
     assert row["lip_sync"] is False
     assert row["singing"] is False
     assert row["word_timing"][0]["word"] == "six"
+
+
+def test_silent_holds_keep_reaction_shot_instead_of_jumping_to_last():
+    captions = insert_reaction_pauses(
+        [(0.0, 1.5, "Mira Quill: The first buoy is new."), (1.5, 3.0, "Theo Reed: Count it once.")],
+        pause=0.8,
+    )
+    shots = build_shot_plan(
+        captions=captions,
+        characters=SIX,
+        duration=4.6,
+        title="Harbor Tide Lesson",
+    )
+    silent = next(row for row in shots if not str(row.get("caption") or "").strip())
+    found = shot_at(shots, (float(silent["start"]) + float(silent["end"])) / 2)
+    assert found["kind"] == "reaction"
+    assert found["index"] == silent["index"]
+    assert found["index"] != shots[-1]["index"]
+
+
+def test_short_cues_do_not_invert_when_pause_is_inserted():
+    paused = insert_reaction_pauses(
+        [(0.0, 0.3, "Mira Quill: Hi."), (0.3, 1.4, "Theo Reed: Count.")],
+        pause=0.7,
+    )
+    for start, end, _text in paused:
+        assert end >= start
+    spoken = [row[2] for row in paused if row[2]]
+    assert spoken == ["Mira Quill: Hi.", "Theo Reed: Count."]
+    twice = insert_reaction_pauses(paused, pause=0.7)
+    assert twice == paused
+
+
+def test_one_cast_storyboard_does_not_crash():
+    scenes = production_scenes([{"name": "Mira Quill"}], duration=12, title="Harbor Tide Lesson")
+    assert 1 <= len(scenes) <= 6
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="educational_cartoon", prompt="Harbor Tide Lesson")
+    director.apply_action("owner-a", session["id"], "update_plan", {"title": "Harbor Tide Lesson", "characters": [{"name": "Mira Quill"}]})
+    board = director.apply_action("owner-a", session["id"], "generate_storyboard", {})
+    shots = (board.get("plan") or {}).get("shots") or []
+    assert shots
+
+
+def test_storyboard_invalidates_stale_approvals_and_overlay_keeps_kind():
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="educational_cartoon", prompt="Harbor Tide Lesson")
+    sid = session["id"]
+    director.apply_action("owner-a", sid, "update_plan", {"title": "Harbor Tide Lesson", "characters": SIX})
+    before_approve = director.get_session("owner-a", sid)
+    director.approve(
+        "owner-a",
+        sid,
+        action="start_local_preview",
+        plan_version=before_approve["plan_version"],
+        effect="local_illustrated_preview",
+    )
+    before = director.get_session("owner-a", sid)
+    assert any(row.get("valid") for row in before.get("approvals") or [])
+    board = director.apply_action("owner-a", sid, "generate_storyboard", {})
+    after = director.get_session("owner-a", sid)
+    assert not any(row.get("valid") for row in after.get("approvals") or [])
+    assert after["plan_version"] > before["plan_version"]
+    generated = (board.get("plan") or {}).get("shots") or []
+    stored = [{"index": generated[1]["index"], "kind": "close"}]
+    merged = overlay_shot_edits(stored, generated)
+    hit = next(row for row in merged if row["index"] == generated[1]["index"])
+    assert hit["kind"] == "close"
+
+
+def test_per_scene_pause_map_and_capture_intent_does_not_rewind():
+    from app.core.nova.creative_studio.director_acceptance import _cues_from_encoded, _plan_preview_kwargs
+
+    scenes = [
+        {"index": 1, "dialogue": "Mira Quill: One.", "reaction_pause": 1.1},
+        {"index": 2, "dialogue": "Theo Reed: Two.", "reaction_pause": 0.4},
+    ]
+    assert scene_pause_map(scenes) == {1: 1.1, 2: 0.4}
+    encoded = {
+        "timed_cues": [
+            {"start": 0.0, "end": 1.3, "text": "Mira Quill: One."},
+            {"start": 1.3, "end": 2.0, "text": ""},
+            {"start": 2.0, "end": 3.4, "text": "Theo Reed: Two."},
+        ]
+    }
+    sidecar = _cues_from_encoded(encoded, [(0.0, 3.4, "stale")])
+    assert sidecar[1][2] == ""
+    assert sidecar[0][2] == "Mira Quill: One."
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="educational_cartoon", prompt="Harbor Tide Lesson")
+    sid = session["id"]
+    director.apply_action("owner-a", sid, "update_plan", {"title": "Harbor Tide Lesson", "characters": SIX})
+    director.apply_action("owner-a", sid, "create_project", {"title": "Harbor Tide Lesson"})
+    after_create = director.get_session("owner-a", sid)
+    assert after_create["next_action"] == "generate_script"
+    director.apply_action("owner-a", sid, "capture_intent", {"intent": "Keep six original buoys."})
+    after_intent = director.get_session("owner-a", sid)
+    assert after_intent["next_action"] == "generate_script"
+    assert not any(row.get("valid") for row in after_intent.get("approvals") or [])
+    director.apply_action("owner-a", sid, "generate_storyboard", {})
+    boarded = director.get_session("owner-a", sid)
+    preview = _plan_preview_kwargs(boarded, seconds=12.0, fallback_lines=["stale fixture"], characters=SIX)
+    assert preview["shot_plan"]
+    assert preview["dialogue"][0] != "stale fixture"

@@ -38,6 +38,7 @@ from app.core.nova.creative_studio.director_performance import (
     grounded_walk,
     insert_reaction_pauses,
     mouth_from_word_timing,
+    overlay_shot_edits,
     shot_at,
     voice_for_index,
 )
@@ -949,8 +950,6 @@ def draw_motion_frame(
         cx = int(slot["cx"])
         cy = int(slot["cy"])
         scale = int(slot["scale"])
-        if kind == "close":
-            scale = int(scale * 1.22)
         facing = 1 if (caption_speaker is not None and source_index < caption_speaker) else -1
         speaking = caption_speaker == source_index if caption_speaker is not None else source_index == shot_index % n
         action = "talk" if speaking else str((shot or {}).get("action") or "idle")
@@ -1313,6 +1312,7 @@ def encode_imported_still_motion(
     imported_characters: list[Path] | None = None,
     character_rig: Path | dict[str, Any] | None = None,
     beat_times: list[float] | None = None,
+    word_timing: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Per-shot imported still composite with wrap and optional illustrated rig overlay.
 
@@ -1425,12 +1425,13 @@ def encode_imported_still_motion(
                 elif local > local_len - edge:
                     fade = max(0.0, (local_len - local) / edge)
                 fade = max(0.55, min(1.0, fade))
-                speaking = any(cap_start <= t < cap_end for cap_start, cap_end, _text in captions)
+                speaking = any(cap_start <= t < cap_end and str(_text or "").strip() for cap_start, cap_end, _text in captions)
                 if envelope is not None:
                     energy = envelope[index] if index < len(envelope) else 0.0
-                    mouth = (0.22 + 0.78 * energy) if speaking else 0.06 + 0.12 * energy
+                    fallback_mouth = (0.22 + 0.78 * energy) if speaking else 0.06 + 0.12 * energy
                 else:
-                    mouth = (0.35 + 0.65 * abs(math.sin(t * 17.0))) if speaking else 0.08 + 0.08 * abs(math.sin(t * 3.0))
+                    fallback_mouth = (0.35 + 0.65 * abs(math.sin(t * 17.0))) if speaking else 0.08 + 0.08 * abs(math.sin(t * 3.0))
+                mouth, _timed_mouth = mouth_from_word_timing(t, word_timing, fallback_mouth)
                 caption = _caption_at(captions, t, caption_fallback)
                 frame = draw_imported_frame(
                     width=width,
@@ -1486,10 +1487,16 @@ def encode_imported_still_motion(
             "render_mode": "imported_still_composite",
             "genuine_photoreal_motion": False,
             "lip_sync": False,
+            "phoneme_accurate": bool(word_timing),
+            "true_lip_sync": False,
             "mouth_cues": (
-                "caption_windows_and_local_rms_approximate"
-                if envelope is not None
-                else "timed_caption_windows_and_oscillation"
+                "owner_word_timing"
+                if word_timing
+                else (
+                    "caption_windows_and_local_rms_approximate"
+                    if envelope is not None
+                    else "timed_caption_windows_and_oscillation"
+                )
             ),
             "illustrated_original": True,
             "paid_provider_charges": False,
@@ -1593,6 +1600,7 @@ def assemble_talking_clip(
     quality_class: str = "draft_placeholder",
     word_timing: list[dict[str, Any]] | None = None,
     shot_plan: list[dict[str, Any]] | None = None,
+    reaction_pauses: dict[int, float] | None = None,
 ) -> dict[str, Any]:
     work.mkdir(parents=True, exist_ok=True)
     for character in characters or []:
@@ -1612,14 +1620,16 @@ def assemble_talking_clip(
     else:
         write_score_wav(score, seconds=seconds, mood=mood, genre=genre)
     timed = insert_reaction_pauses(
-        timed_speech_cues(list(captions or []), list(dialogue or []), seconds, characters=characters)
+        timed_speech_cues(list(captions or []), list(dialogue or []), seconds, characters=characters),
+        after=reaction_pauses,
     )
-    plan = list(shot_plan) if shot_plan else build_shot_plan(
+    generated = build_shot_plan(
         duration=seconds,
         captions=timed,
         characters=characters,
         title=title,
     )
+    plan = overlay_shot_edits(shot_plan, generated) if shot_plan else generated
     speech = {"ok": False}
     if imported_narration is not None and imported_narration.is_file():
         narration = ensure_pcm_wav(imported_narration, work / "imported-narration.wav")
@@ -1692,6 +1702,8 @@ def assemble_talking_clip(
         encoded["phoneme_accurate"] = False
         encoded["caption_source"] = "timed_speech_cues"
         encoded["voice_kind"] = voice_kind_label(speech)
+        encoded["timed_cues"] = [{"start": start, "end": end, "text": text} for start, end, text in timed]
+        encoded["shot_plan"] = plan
         return encoded
     if imported_still is not None and imported_still.is_file():
         beats = None
@@ -1723,6 +1735,7 @@ def assemble_talking_clip(
             imported_characters=imported_characters,
             character_rig=character_rig,
             beat_times=beats,
+            word_timing=word_timing,
         )
         encoded["narration"] = bool(speech.get("narration"))
         encoded["narration_engine"] = speech.get("engine") or ("imported_audio" if imported_audio is not None else None)
@@ -1732,11 +1745,14 @@ def assemble_talking_clip(
         encoded["dialogue_lines"] = list(dialogue)
         encoded["genuine_photoreal_motion"] = False
         encoded["lip_sync"] = False
-        encoded["phoneme_accurate"] = False
+        encoded["phoneme_accurate"] = bool(word_timing)
+        encoded["true_lip_sync"] = False
         encoded["caption_source"] = "timed_speech_cues"
         encoded["missing_capability"] = None if speech.get("ok") or skip_speech else (speech.get("missing_capability") or speech.get("reason") or "local_tts_unavailable")
         encoded["voice_kind"] = voice_kind_label(speech)
-        encoded["mouth_cues"] = encoded.get("mouth_cues") or "timed_caption_windows_and_oscillation"
+        encoded["mouth_cues"] = "owner_word_timing" if word_timing else (encoded.get("mouth_cues") or "timed_caption_windows_and_oscillation")
+        encoded["timed_cues"] = [{"start": start, "end": end, "text": text} for start, end, text in timed]
+        encoded["shot_plan"] = plan
         return encoded
     encoded = encode_motion_video(
         output=output,
@@ -1768,6 +1784,8 @@ def assemble_talking_clip(
     encoded["missing_capability"] = None if speech.get("ok") or skip_speech else (speech.get("missing_capability") or speech.get("reason") or "local_tts_unavailable")
     encoded["speech_ok"] = bool(speech.get("ok"))
     encoded["voice_kind"] = voice_kind_label(speech)
+    encoded["timed_cues"] = [{"start": start, "end": end, "text": text} for start, end, text in timed]
+    encoded["shot_plan"] = plan
     if word_timing:
         encoded["mouth_cues"] = "owner_word_timing"
         encoded["voice_kind"] = (encoded.get("voice_kind") or "imported_recorded") + "; visemes from owner word timing, not live alignment"

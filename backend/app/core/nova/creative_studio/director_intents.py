@@ -97,7 +97,7 @@ def apply_plain_language(session: dict[str, Any], user_text: str) -> dict[str, A
         plan["creative_intent"] = captured
         applied.append("capture_intent")
         notes.append("Creative intent was stored on this plan. Live AI planning stays BLOCKED.")
-        _bump_plan(session)
+        _bump_plan(session, reroute=False)
 
     close_on = CLOSE_ON_RE.search(user_text)
     if close_on:
@@ -264,8 +264,9 @@ def route_after_plan_edit(session: dict[str, Any]) -> None:
     session["stage"] = "preflight"
 
 
-def _bump_plan(session: dict[str, Any]) -> None:
+def _bump_plan(session: dict[str, Any], *, reroute: bool = True) -> None:
     session["plan_version"] = int(session.get("plan_version") or 1) + 1
     for approval in session.get("approvals") or []:
         approval["valid"] = False
-    route_after_plan_edit(session)
+    if reroute:
+        route_after_plan_edit(session)

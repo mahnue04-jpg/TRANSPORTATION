@@ -84,19 +84,39 @@ def insert_reaction_pauses(
     captions: list[tuple[float, float, str]],
     *,
     pause: float = 0.7,
+    after: dict[int, float] | None = None,
 ) -> list[tuple[float, float, str]]:
-    """Keep unique spoken lines. Gaps are silent reactions, not repeated filler."""
+    """Keep unique spoken lines. Gaps are silent reactions, not repeated filler.
+
+    Idempotent when silent holds are already present. Never inverts a short cue.
+    `after` maps 1-based spoken-line index to an extra hold after that line.
+    """
     if not captions:
         return []
-    pause = max(0.25, min(1.4, float(pause)))
+    if any(not str(text or "").strip() for _start, _end, text in captions):
+        return [(float(start), float(end), str(text or "")) for start, end, text in captions]
+    default = max(0.25, min(1.4, float(pause)))
+    extra = after or {}
     rows: list[tuple[float, float, str]] = []
+    spoken_index = 0
     for index, (start, end, text) in enumerate(captions):
-        span = max(0.4, float(end) - float(start))
-        hold = min(pause, max(0.2, span * 0.18)) if index < len(captions) - 1 else 0.0
-        spoken_end = max(float(start) + 0.35, float(end) - hold)
-        rows.append((float(start), spoken_end, str(text)))
-        if hold > 0.2:
-            rows.append((spoken_end, float(end), ""))
+        start_f = float(start)
+        end_f = max(start_f + 0.05, float(end))
+        span = end_f - start_f
+        if not str(text or "").strip() or index >= len(captions) - 1 or span < 0.55:
+            rows.append((start_f, end_f, str(text)))
+            if str(text or "").strip():
+                spoken_index += 1
+            continue
+        spoken_index += 1
+        wanted = float(extra.get(spoken_index, default))
+        hold = min(max(0.15, wanted), span * 0.4)
+        spoken_end = end_f - hold
+        if spoken_end <= start_f + 0.12:
+            rows.append((start_f, end_f, str(text)))
+            continue
+        rows.append((start_f, spoken_end, str(text)))
+        rows.append((spoken_end, end_f, ""))
     return rows
 
 
@@ -178,8 +198,8 @@ def build_shot_plan(
     """Editable shot list: kind, environment, story beat, action, camera, mix cue."""
     cast = list(characters or [])
     duration = max(0.4, float(duration))
-    spoken = [(float(start), float(end), str(text or "").strip()) for start, end, text in captions or [] if str(text or "").strip()]
-    if not spoken:
+    spoken = [(float(start), float(end), str(text or "").strip()) for start, end, text in captions or []]
+    if not any(text for _start, _end, text in spoken):
         count = 4 if duration < 12 else (6 if duration < 40 else 8)
         width = duration / count
         spoken = [(index * width, duration if index == count - 1 else (index + 1) * width, "") for index in range(count)]
@@ -195,13 +215,16 @@ def build_shot_plan(
                     speaker_index = pos
                     break
         n = max(1, len(cast))
-        kind = _shot_kind(index, speaking=bool(text) and speaker_index is not None, n=n)
-        env_name = env_names[index % len(env_names)]
+        kind = "reaction" if not text else _shot_kind(index, speaking=speaker_index is not None, n=n)
+        prev_env = shots[-1]["environment"] if shots else env_names[0]
+        env_name = prev_env if not text else env_names[index % len(env_names)]
         arc = STORY_ARCS[index % len(STORY_ARCS)]
         if text and speaker_index is not None:
             action = "talk"
         elif kind == "reaction":
             action = "react"
+            if speaker_index is None and shots:
+                speaker_index = shots[-1].get("listener_index") or shots[-1].get("speaker_index")
         elif kind == "wide":
             action = "walk"
         else:
@@ -235,10 +258,45 @@ def build_shot_plan(
 
 def shot_at(shots: list[dict[str, Any]], t: float) -> dict[str, Any] | None:
     now = float(t)
+    last = None
     for row in shots:
-        if float(row.get("start") or 0) <= now < float(row.get("end") or 0):
+        start = float(row.get("start") or 0)
+        end = float(row.get("end") or 0)
+        if start <= now < end:
             return row
-    return shots[-1] if shots else None
+        if start <= now:
+            last = row
+    return last if last is not None else (shots[0] if shots else None)
+
+
+def overlay_shot_edits(stored: list[dict[str, Any]] | None, generated: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep user shot-kind/camera edits on a rebuilt caption clock."""
+    by_index = {int(row.get("index") or 0): row for row in stored or []}
+    merged: list[dict[str, Any]] = []
+    for row in generated:
+        edit = by_index.get(int(row.get("index") or 0))
+        if not edit:
+            merged.append(row)
+            continue
+        updated = dict(row)
+        for key in ("kind", "environment", "action", "camera", "story_beat", "mix_cue"):
+            if edit.get(key):
+                updated[key] = edit[key]
+        merged.append(updated)
+    return merged
+
+
+def scene_pause_map(scenes: list[dict[str, Any]] | None) -> dict[int, float]:
+    holds: dict[int, float] = {}
+    for row in scenes or []:
+        raw = row.get("reaction_pause")
+        if raw is None:
+            continue
+        try:
+            holds[int(row.get("index") or 0)] = float(raw)
+        except (TypeError, ValueError):
+            continue
+    return holds
 
 
 def production_scenes(
@@ -248,7 +306,7 @@ def production_scenes(
     title: str,
 ) -> list[dict[str, Any]]:
     lines = attributed_story_lines(characters, title=title)
-    count = max(4, min(6, len(lines)))
+    count = max(1, min(6, len(lines)))
     each = round(float(duration) / count, 3) if duration else None
     scenes = []
     for index in range(count):

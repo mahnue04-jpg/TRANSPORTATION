@@ -1576,9 +1576,13 @@ class CreativeDirector:
         plan["creative_intent"] = text
         session["prompt"] = session.get("prompt") or text
         session["plan_version"] = int(session.get("plan_version") or 1) + 1
-        session["next_action"] = "update_plan" if not session.get("category") else (
-            "generate_script" if session.get("studio_project_id") else "create_project"
-        )
+        for approval in session.get("approvals") or []:
+            approval["valid"] = False
+        current = str(session.get("next_action") or "")
+        if not session.get("category"):
+            session["next_action"] = "update_plan"
+        elif current in {"", "choose_category", "update_plan"}:
+            session["next_action"] = "generate_script" if session.get("studio_project_id") else "create_project"
         return {
             "ok": True,
             "message": "Creative intent stored on the editable plan. Live AI planning is BLOCKED; this is not autonomous completion.",
@@ -1592,7 +1596,9 @@ class CreativeDirector:
             attributed_story_lines,
             build_shot_plan,
             insert_reaction_pauses,
+            overlay_shot_edits,
             production_scenes,
+            scene_pause_map,
         )
 
         plan = session.get("plan") or {}
@@ -1604,10 +1610,17 @@ class CreativeDirector:
         scenes = plan.get("scenes") or []
         dialogue = [str(row.get("dialogue") or row.get("description") or "").strip() for row in scenes]
         dialogue = [line for line in dialogue if line] or attributed_story_lines(characters, title=title)
-        timed = insert_reaction_pauses(timed_speech_cues([], dialogue, duration, characters=characters))
-        plan["shots"] = build_shot_plan(duration=duration, captions=timed, characters=characters, title=title)
+        timed = insert_reaction_pauses(
+            timed_speech_cues([], dialogue, duration, characters=characters),
+            after=scene_pause_map(scenes),
+        )
+        generated = build_shot_plan(duration=duration, captions=timed, characters=characters, title=title)
+        plan["shots"] = overlay_shot_edits(plan.get("shots"), generated)
         plan["spoken_cues"] = [{"start": start, "end": end, "text": text} for start, end, text in timed]
         session["plan"] = plan
+        session["plan_version"] = int(session.get("plan_version") or 1) + 1
+        for approval in session.get("approvals") or []:
+            approval["valid"] = False
         session.setdefault("artifacts", []).append({"kind": "storyboard", "scenes": scenes, "shots": plan["shots"], "at": _now()})
         session["stage"] = "assets_rights"
         session["next_action"] = "acknowledge_rights"
