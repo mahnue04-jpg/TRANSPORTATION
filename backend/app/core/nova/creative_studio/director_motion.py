@@ -245,7 +245,7 @@ def _remainder_after_folded_prefix(text: str, prefix: str) -> str | None:
     while origin < len(source) and source[origin].isspace():
         origin += 1
     rest = source[origin:]
-    return rest or None
+    return rest
 
 
 def _speaker_from_cast_prefix(raw: str, characters: list[dict[str, Any]] | None) -> tuple[str | None, str]:
@@ -257,7 +257,7 @@ def _speaker_from_cast_prefix(raw: str, characters: list[dict[str, Any]] | None)
         if not name:
             continue
         rest = _remainder_after_folded_prefix(text, name)
-        if rest and (best is None or len(name) > len(best[0])):
+        if rest is not None and (best is None or len(name) > len(best[0])):
             best = (name, rest)
     if best:
         return best
@@ -277,7 +277,7 @@ def _looks_like_person_name(prefix: str) -> bool:
         folded = core.casefold()
         if folded in _NAME_PARTICLES:
             continue
-        if name_words == 0 and folded in _HEADING_FIRST:
+        if folded in _HEADING_FIRST:
             return False
         if core[0].isupper():
             name_words += 1

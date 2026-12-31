@@ -112,11 +112,17 @@ def test_long_speaker_name_is_not_reassigned_to_another_cast_member():
 
 
 def test_lowercase_cast_prefix_does_not_duplicate_speaker():
+    from app.core.nova.creative_studio.director_motion import format_spoken_caption
+
     pip = [{"name": "Pip Quill", "color": (216, 140, 88)}]
     captions = [(0.0, 1.0, "Pip Quill: I folded a paper moon.")]
     timed = timed_speech_cues(captions, ["pip quill: I folded a paper moon."], 1.0, characters=pip)
     assert timed[0][2] == "Pip Quill: I folded a paper moon."
     assert timed[0][2].casefold().count("pip quill:") == 1
+    assert format_spoken_caption("Pip Quill", "pip quill:") == "Pip Quill"
+    empty = timed_speech_cues([(0.0, 1.0, "Pip Quill:")], ["pip quill:"], 1.0, characters=pip)
+    assert empty[0][2] == "Pip Quill"
+    assert "pip quill:" not in empty[0][2].casefold()
 
 
 def test_casefold_prefix_does_not_slice_by_original_length():
@@ -149,6 +155,9 @@ def test_instructional_colon_is_not_treated_as_a_speaker():
     )
     heading = "End of the Lesson: six buoys remain."
     assert parse_spoken_caption(heading) == (None, heading)
+    assert parse_spoken_caption("Next Step: Count the buoys.") == (None, "Next Step: Count the buoys.")
+    assert parse_spoken_caption("Please Note: the lamp is lit.") == (None, "Please Note: the lamp is lit.")
+    assert parse_spoken_caption("A Lesson: six buoys remain.") == (None, "A Lesson: six buoys remain.")
     assert parse_spoken_caption("Time:10:30") == (None, "Time:10:30")
     assert parse_spoken_caption("HTTP://example.com") == (None, "HTTP://example.com")
     assert parse_spoken_caption("Step:1: Count with me.") == (None, "Step:1: Count with me.")
