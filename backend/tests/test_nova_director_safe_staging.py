@@ -124,7 +124,9 @@ def test_lowercase_cast_prefix_does_not_duplicate_speaker():
     assert empty[0][2] == "Pip Quill:"
     assert empty[0][2].casefold().count("pip quill:") == 1
     assert speaker_index_for_caption(empty[0][2], pip) == 0
-    assert speaker_index_for_caption("Pip Quill", pip) == 0
+    assert parse_spoken_caption("Pip Quill", pip) == (None, "Pip Quill")
+    named_line = attributed_dialogue(["Pip Quill"], pip)
+    assert named_line[0] == "Pip Quill: Pip Quill"
 
 
 def test_casefold_prefix_does_not_slice_by_original_length():

@@ -292,11 +292,6 @@ def parse_spoken_caption(text: str, characters: list[dict[str, Any]] | None = No
     named, rest = _speaker_from_cast_prefix(raw, characters)
     if named:
         return named, rest
-    folded = raw.casefold()
-    for character in characters or []:
-        name = " ".join(str(character.get("name") or "").split())
-        if name and name.casefold() == folded:
-            return name, ""
     match = _SPEAKER_SPLIT_RE.match(raw)
     if not match:
         return None, raw
