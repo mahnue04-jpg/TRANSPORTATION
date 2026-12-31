@@ -467,6 +467,8 @@ def draw_imported_frame(
     """Composite imported stills with measured wrap. Not photoreal. Not Magical Forest."""
     from app.core.nova.creative_studio.director_motion import (
         _draw_character,
+        safe_cast_slots,
+        speaker_index_for_caption,
         text_line_step,
         wrap_text_to_width,
     )
@@ -538,19 +540,28 @@ def draw_imported_frame(
         fallback_name = (rig.get("name") if isinstance(rig, dict) else None) or "Cast"
         cast, _extras = visible_cast(characters or [{"name": fallback_name, "color": (216, 140, 88)}])
         n = max(1, len(cast))
-        ground_y = int(height * 0.70)
         interacting = n >= 2 and (shot_index % 2 == 1)
+        speaker_index = speaker_index_for_caption(caption, cast)
+        title_bar = max(56, int(height * 0.16))
+        caption_bar = max(36, int(height * 0.16))
+        heights = []
+        for character in cast:
+            try:
+                heights.append(float(character.get("relative_height") or 1.0))
+            except (TypeError, ValueError):
+                heights.append(1.0)
+        slots = safe_cast_slots(n, width=width, height=height, title_bar=title_bar, caption_bar=caption_bar, relative_heights=heights)
         for index, character in enumerate(cast):
             color = character.get("color") or (88, 140, 168)
             if not (isinstance(color, (list, tuple)) and len(color) == 3):
                 color = (88, 140, 168)
-            lane = (index + 1) / (n + 1)
-            travel = math.sin(t * 0.7 + index) * 0.08
-            cx = int(width * (lane + travel)) + pan
-            cy = ground_y
-            scale = int(min(width, height) * (0.08 if height > width else 0.10))
-            facing = 1 if travel >= 0 else -1
-            speaker = index == shot_index % n
+            slot = slots[index]
+            sway = int(3 * math.sin(t * 0.7 + index))
+            cx = int(slot["cx"]) + sway
+            cy = int(slot["cy"])
+            scale = int(slot["scale"])
+            facing = 1 if sway >= 0 else -1
+            speaker = speaker_index == index if speaker_index is not None else index == shot_index % n
             _draw_character(
                 draw,
                 cx=cx,
@@ -558,9 +569,9 @@ def draw_imported_frame(
                 scale=scale,
                 color=tuple(int(c) for c in color),
                 t=t + index * 0.37,
-                mouth=mouth if speaker else mouth * 0.25,
+                mouth=mouth if speaker else mouth * 0.18,
                 facing=facing,
-                interacting=interacting,
+                interacting=interacting and speaker,
             )
     margin = max(14, width // 36)
     usable = max(40, width - margin * 2 - 4)

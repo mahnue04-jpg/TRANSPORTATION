@@ -1,0 +1,144 @@
+"""Owner-only isolated rehearsal copies. Fictional mock projects only."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from app.core.nova.creative_studio.director import CreativeDirector, DirectorError
+from app.core.nova.creative_studio.director_protect import ProtectedProjectError
+from app.core.nova.creative_studio.director_rehearsal import (
+    create_rehearsal_copy,
+    rollback_rehearsal_copy,
+    verify_rehearsal_checksums,
+)
+from app.core.nova.creative_studio.store import reset_store_for_tests
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT", str(tmp_path / "director"))
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_V2_ENABLED", "true")
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_REHEARSAL_AUTHORIZED", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_MEDIA_DIR", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_REVIEW", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_SQLITE", raising=False)
+    monkeypatch.delenv("NOVA_CREATIVE_DIRECTOR_ISOLATED_MEDIA", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    reset_store_for_tests()
+    yield
+    reset_store_for_tests()
+
+
+def _harbor_session(director: CreativeDirector) -> dict:
+    session = director.create_session(
+        "owner-a",
+        prompt="Harbor Lamp Co vertical video",
+        category="social_media_video",
+        mode="guided",
+    )
+    director.apply_action("owner-a", session["id"], "update_plan", {"title": "Harbor Lamp Co evening", "category": "social_media_video"})
+    raw = director.store.get("owner-a", session["id"])
+    assert raw is not None
+    return raw
+
+
+def test_rehearsal_copy_requires_authorization(monkeypatch):
+    director = CreativeDirector()
+    raw = _harbor_session(director)
+    with pytest.raises(DirectorError) as exc:
+        director.apply_action(
+            "owner-a",
+            raw["id"],
+            "rehearsal_copy",
+            {"authorize_owner_rehearsal": True, "confirm_fictional_only": True},
+        )
+    assert exc.value.code == "REHEARSAL_UNAUTHORIZED"
+
+
+def test_rehearsal_copy_checksum_isolation_and_rollback(monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_REHEARSAL_AUTHORIZED", "true")
+    director = CreativeDirector()
+    raw = _harbor_session(director)
+    source_id = raw["id"]
+    source_title = raw["title"]
+    presented = director.apply_action(
+        "owner-a",
+        source_id,
+        "rehearsal_copy",
+        {"authorize_owner_rehearsal": True, "confirm_fictional_only": True},
+    )
+    copied = presented["action_result"]
+    assert copied["ok"] is True
+    assert copied["source_session_id"] == source_id
+    assert copied["rehearsal_id"] != source_id
+    assert copied["family_media"] is False
+    assert copied["immutable_original"] is True
+    verified = verify_rehearsal_checksums("owner-a", copied["rehearsal_id"])
+    assert verified["ok"] is True
+    original = director.store.get("owner-a", source_id)
+    assert original is not None
+    assert original["id"] == source_id
+    assert original["title"] == source_title
+    folder = Path(copied["folder"])
+    assert (folder / "original-locked.json").is_file()
+    assert (folder / "rehearsal-session.json").is_file()
+    copy_text = (folder / "rehearsal-session.json").read_text(encoding="utf-8")
+    assert ".mp4" not in copy_text
+    rolled = director.apply_action(
+        "owner-a",
+        source_id,
+        "rehearsal_rollback",
+        {"rehearsal_id": copied["rehearsal_id"]},
+    )
+    result = rolled["action_result"]
+    assert result["rolled_back"] is True
+    assert result["originals_untouched"] is True
+    assert not folder.exists()
+    still = director.store.get("owner-a", source_id)
+    assert still is not None
+    assert still["id"] == source_id
+    assert still["title"] == source_title
+
+
+def test_rehearsal_copy_refuses_protected_and_other_owner(monkeypatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_REHEARSAL_AUTHORIZED", "true")
+    with pytest.raises(ProtectedProjectError):
+        create_rehearsal_copy(
+            {
+                "id": "sess_forest",
+                "owner_id": "owner-a",
+                "title": "Magical Forest Adventure",
+                "plan": {"title": "Magical Forest Adventure", "characters": []},
+            },
+            owner_id="owner-a",
+            authorize_owner_rehearsal=True,
+            confirm_fictional_only=True,
+        )
+    with pytest.raises(ProtectedProjectError):
+        create_rehearsal_copy(
+            {
+                "id": "sess_letters",
+                "owner_id": "owner-a",
+                "title": "Kids Letters Come Alive",
+                "plan": {"title": "Kids Letters Come Alive", "characters": []},
+            },
+            owner_id="owner-a",
+            authorize_owner_rehearsal=True,
+            confirm_fictional_only=True,
+        )
+    director = CreativeDirector()
+    raw = _harbor_session(director)
+    from app.core.nova.creative_studio.director_rehearsal import RehearsalError
+
+    with pytest.raises(RehearsalError) as owner_err:
+        create_rehearsal_copy(
+            raw,
+            owner_id="owner-b",
+            authorize_owner_rehearsal=True,
+            confirm_fictional_only=True,
+        )
+    assert owner_err.value.code == "REHEARSAL_OWNER_MISMATCH"
+    with pytest.raises(RehearsalError):
+        rollback_rehearsal_copy("owner-a", "rehearsal_missing")

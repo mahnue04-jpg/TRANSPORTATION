@@ -1,0 +1,219 @@
+# Creative Studio V2 — owner acceptance quality pass (2026-12-31)
+
+**Review candidate only. Release STOP remains ACTIVE. Do not merge, deploy, publish, or spend.**
+
+Private owner review for Saye and Sherita. This is not a finished 30-minute movie, not photoreal animation, not phoneme-accurate lip sync, and not Magical Forest Adventure or AMICOR Kids Letters Come Alive.
+
+## 1. Baseline and ancestry
+
+| Item | Value |
+|---|---|
+| Authorized review branch | `amicor/creative-studio-v2-camera-safety-review` |
+| PR #755 baseline | `1822b1d95861610eba7306e3ce0e0fb10125aa1f` (`cursor/creative-studio-v2-staging-review-a35a`) |
+| Camera correction preserved | `938b7b9a0ee54069f491f87f8d6fc7c348a11980` |
+| Segment-duration / seam correction preserved | `6fac7b63c691fc0d43ed3820b6844138d2c95af0` |
+| Parent of this quality-pass commit | `6fac7b63` (verified ancestor of both corrections and #755) |
+| Staging | PR #752 / `0130c28f` **untouched** |
+| Rollback deployment id | `dep-dcq3t6rl550s73aeahfg` **untouched** |
+| Force push / merge / deploy | **not done** |
+| Paid API / new services / metered CI dispatch | **not done** (`[skip ci]` on this commit) |
+| Director V2 default | **OFF** |
+| Release STOP | **ACTIVE** |
+| Spend | **$0 incremental** |
+
+Ancestry check run on this workspace:
+
+```bash
+git merge-base --is-ancestor 1822b1d95861610eba7306e3ce0e0fb10125aa1f HEAD
+git merge-base --is-ancestor 938b7b9a0ee54069f491f87f8d6fc7c348a11980 HEAD
+git merge-base --is-ancestor 6fac7b63c691fc0d43ed3820b6844138d2c95af0 HEAD
+```
+
+All three returned success before this quality-pass commit.
+
+## 2. What changed (root cause, not cosmetics)
+
+1. **Size-aware six-character staging.** Puppets no longer share one ground line with ±8% travel. `safe_cast_slots` places up to six bodies in 1–2 rows, scales by `relative_height`, keeps heads/feet out of title/caption bars, and nudges remaining overlaps. Background may pan; bodies stay in lanes.
+2. **Speaker-matched captions and mouths.** Captions of the form `Name: line` drive who is speaking. Timed speech cues keep the speaker prefix. Burned captions now use those timed cues, not the unaligned plan text. Prompt overlay no longer replaces an attributed first line.
+3. **Truthful audio labels.** espeak-ng missing returns `missing_capability`. Mixes are labeled `synthetic_narration`, `imported_recorded`, or `instrumental_only`. `lip_sync` and `phoneme_accurate` stay false. Missing assigned artwork raises `ASSET_MISSING` instead of drawing a generic substitute.
+4. **Kids Letters + Magical Forest guard.** Titles, fragments, and metadata flags now also freeze **AMICOR Kids Letters Come Alive**. Fixtures stay fictional (Harbor Tide Lesson, Pip, Harbor Lamp, etc.).
+5. **Owner-only rehearsal copy.** `rehearsal_copy` / `rehearsal_rollback` copy JSON plans of fictional sessions into distinct IDs with locked checksums. Binary / family media is not copied. Protected titles are refused. Rollback deletes only the rehearsal folder.
+6. **Movie imported-cast overlap.** Overlap nudge tightened from 35% to 8% with repeated passes.
+
+## 3. Files changed
+
+- `backend/app/core/nova/creative_studio/director_motion.py`
+- `backend/app/core/nova/creative_studio/director_library.py`
+- `backend/app/core/nova/creative_studio/director_protect.py`
+- `backend/app/core/nova/creative_studio/director_rehearsal.py` *(new)*
+- `backend/app/core/nova/creative_studio/director.py`
+- `backend/app/core/nova/creative_studio/director_acceptance.py`
+- `backend/app/core/nova/creative_studio/movie_render.py`
+- `backend/tests/test_nova_director_safe_staging.py` *(new)*
+- `backend/tests/test_nova_director_rehearsal.py` *(new)*
+- `backend/tests/test_nova_creative_director_v2.py`
+- `backend/tests/test_nova_creative_director_v2_acceptance.py`
+- `docs/verification/creative-studio-v2-owner-acceptance-2026-12-31.md` *(this file)*
+
+No Magical Forest / Kids Letters media, no family identifying details, and no `backend/static/generated/` artifacts were committed.
+
+## 4. Independently reproducible commands ($0)
+
+Existing included tools only: local Python, pytest, ffmpeg, ffprobe, espeak-ng, node. **Do not** dispatch GitHub Actions unless the owner later authorizes the already-configured `render-backend-diagnostic.yml` Director V2 step (no extra seats or paid runners). This commit uses `[skip ci]`.
+
+```bash
+# From repo root. Isolated fictional storage only.
+export TESTING=true
+export NOVA_CREATIVE_DIRECTOR_V2_ENABLED=true
+unset NOVA_CREATIVE_DIRECTOR_ISOLATED_REVIEW
+unset NOVA_CREATIVE_MEDIA_DIR
+
+python3 -m pytest -q \
+  backend/tests/test_nova_director_safe_staging.py \
+  backend/tests/test_nova_director_rehearsal.py \
+  backend/tests/test_nova_creative_director_v2.py \
+  backend/tests/test_nova_creative_director_v2_http.py \
+  backend/tests/test_nova_creative_director_v2_ui.py \
+  backend/tests/test_nova_creative_director_v2_acceptance.py \
+  backend/tests/test_nova_creative_director_v2_motion.py \
+  backend/tests/test_nova_creative_director_v2_av_corrections.py \
+  backend/tests/test_nova_creative_director_v2_library.py \
+  backend/tests/test_nova_creative_director_v2_imported_layout.py \
+  backend/tests/test_nova_movie_camera_safe_cast.py \
+  backend/tests/test_nova_director_seam_clock.py \
+  backend/tests/test_nova_movie_validation_corrections.py
+
+cd backend && node --test static/nova-creative/director-v2.test.cjs static/nova-creative/director-v2-lifecycle.test.cjs
+```
+
+### Actual counts from this workspace (2026-12-31)
+
+| Suite | Result |
+|---|---|
+| Staging + rehearsal + Director V2 + camera + seam + motion + acceptance + imported layout + AV corrections | **115 passed**, 36 camera subtests |
+| HTTP + UI + library + movie validation | **75 passed** |
+| Caption-overlay follow-up (`safe_staging` after attributed-caption fix) | **9 passed** |
+| `node --test` Director V2 | **9 passed** |
+| Human audiovisual quality | **NOT_RUN** |
+| Owner cinematic acceptance | **NOT_RUN** |
+| Hosted / staging / public | **NOT_RUN** |
+| Metered CI | **NOT_RUN** |
+
+Automated technical checks are **not** human A/V approval.
+
+## 5. Acceptance matrix A–G
+
+Short local encodes used `NOVA_CREATIVE_DIRECTOR_ACCEPTANCE_SECONDS=4`. That is a technical fixture, **not** a 90-second cartoon or a 30-minute movie. Artifacts live only under `/tmp/amicor-director-v2-owner-acceptance-2026-12-31` and are **not** in git.
+
+| Cat | Required | Technical | Human A/V | Owner | Notes |
+|---|---|---|---|---|---|
+| A | UI / AI Director / lifecycle | **PASS** | NOT_RUN | NOT_RUN | Guided/automatic/professional, cancel/pause/retry, tenant isolation, paid/publish 409, Release STOP. Intelligence remains labeled **deterministic templates**. Live AI **BLOCKED**. |
+| B | Six-character 90s educational cartoon | **PASS (4.0s technical)** | NOT_RUN | NOT_RUN | Harbor Tide Lesson, six distinct fictional cast, speaker-matched SRT, synthetic narration via espeak-ng, original buoy SFX. **Not** 90s cinema. |
+| C | Six-chapter ~1800s movie | **PASS (12.128s / 6 chapters)** | NOT_RUN | NOT_RUN | Seam clock + resume path. **1800s customer cinema NOT_RUN** at $0 this pass. |
+| D | Original soundtrack WAV+MP3 | **PASS (4.0s / 4.032s)** | NOT_RUN | NOT_RUN | PCM s16le WAV + libmp3lame MP3, decode OK, clipping false. Not a finished score album. |
+| E | Music video + beat cues | **PASS (4.0s technical)** | NOT_RUN | NOT_RUN | Original instrumental; rights JSON says no licensed catalog. **No authorized singing vocals.** |
+| F | 15/30/60 commercials | **PASS (paths; duration capped to 4s)** | NOT_RUN | NOT_RUN | Three named variants encoded. Full 15/30/60 lengths **NOT_RUN** this pass. |
+| G | Library / ZIP / persistence | **PASS** | NOT_RUN | NOT_RUN | Willow ZIP + Image Studio stills. Image Studio / social formats unchanged. |
+
+### Fresh artifact probes (not placeholders)
+
+| File | Duration | Resolution / format | Streams | Decode | SHA-256 |
+|---|---|---|---|---|---|
+| `B2/.../B01-harbor-tide-lesson.mp4` | 4.0s | 960×540 h264 | aac 48 kHz stereo | OK | `6ae5fb648ae59b2d25c5a25bc53ff72047bd565a6178aafb6ddaa665f8f760ef` |
+| `B2/.../B01-harbor-tide-lesson.srt` | — | speaker-matched | — | — | `6c716c3dd242e9e6c32e73e11a76c678cda241ad285e30d959b7e7844211da8f` |
+| `B2/.../B01-harbor-tide-lesson-buoy.wav` | 1.0s | pcm_s16le 24 kHz | instrumental SFX | OK | `8fa02555521b87083cee63e3468fc3554f10a6e476a2269086d831d001640096` |
+| `C/longform-joined.mp4` | 12.128s | 960×540 h264, tbase 1/10240 | aac stereo | OK | `27b0b9f944f6f7c79fcb0f0d318dd8c2f799555761669c5b66469f7fa6abbb12` |
+| `D/.../A05-copper-rail-platform.wav` | 4.0s | pcm_s16le 48 kHz | — | OK | `ae94e6696017efe7e67390f33c746d363a9d8f089b027874b74727ee990138a7` |
+| `D/.../A05-copper-rail-platform.mp3` | 4.032s | mp3 48 kHz | — | OK | `247ba023c7c28c71690f8f742d02af74c413e51c6c8d978bdf0fb20f2ce60887` |
+| `E/.../A04-copper-rail-trio.mp4` | 4.0s | 960×540 | h264+aac | OK | `6f4c6f6fb6ad317c081febe4d91c368a33d0c25f311dacedc481fb760097fe9b` |
+| `A/.../A01-harbor-lamp-social.mp4` | 4.0s | 540×960 | h264+aac | OK | `9d0ff910184a9e5ad3182cdca5ce962bc54e6e49c31878c960248a600ec45d07` |
+| `F/.../A02-northwind-kettle-15s.mp4` *(also 30s/60s names; 4.0s cap)* | 4.0s | 960×540 | h264+aac | OK | `f7fde499f571fc785cb1dc62706598934458cb91e60ece29c450b7153775a537` |
+| `G/.../A07-willow-pine-package.zip` | — | ZIP | — | — | `ec03a0467d271dbb7afb2c06e636846f76c4433dcda544e201718ef8efb56b8d` |
+| `IMG/.../A08-character.png` | — | PNG | — | — | `b1014f1dbcaa454c6cfd2f10db8f29d300a96e2bef6b2f912545d8310733d570` |
+
+B SRT evidence (spoken lines, not prompt text):
+
+```
+Mira Quill: Six buoys mark the harbor path.
+Theo Reed: Count with me: one, then two.
+Nia Lamp: Three sits by the quiet dock.
+Calder Finch: Four leans toward the channel.
+Remy Cole: Five is the last red mark.
+Lina Reed: Six, and the lesson is done.
+```
+
+Voice on B: `synthetic_narration` (espeak-ng present). Not recorded vocals. Not singing.
+
+## 6. Fail-closed checks
+
+| Check | Result |
+|---|---|
+| Magical Forest title / Mahyen+Issa forest | refused |
+| Kids Letters Come Alive title / metadata | refused |
+| Paid generation / publish / checkout / deploy actions | 409 `AUTHORIZATION_BLOCKED` |
+| Release STOP lift | 409 `RELEASE_STOP` |
+| Missing assigned character artwork | 409 `ASSET_MISSING` (no generic substitute) |
+| espeak-ng absent | `missing_capability=espeak-ng`; silence not labeled as singing |
+| Rehearsal without env authorization | `REHEARSAL_UNAUTHORIZED` |
+| Rehearsal of protected title | `PROTECTED_PROJECT` |
+| Rehearsal other-owner | `REHEARSAL_OWNER_MISMATCH` |
+| Rehearsal rollback | deletes copy folder only; source session id/title unchanged |
+| Tenant isolation | owner-b cannot see owner-a projects (existing tests) |
+
+## 7. Later private owner import (family productions) — do not run now
+
+This implementation **did not** read, copy, upload, or checksum Magical Forest Adventure or Kids Letters Come Alive media. Do that only after a separate owner authorization, off git/CI, on a private machine.
+
+Exact later steps:
+
+1. Keep `NOVA_CREATIVE_DIRECTOR_V2_ENABLED` off in production until separately authorized.
+2. Put the real project IDs in `NOVA_CREATIVE_PROTECTED_PROJECT_IDS` on the private runtime **before** any shared-store work.
+3. Confirm Magical Forest and Kids Letters still 403 on Director actions.
+4. On an **isolated review machine only**, set `NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT` to a private directory that is not a Creative media root.
+5. Set `NOVA_CREATIVE_DIRECTOR_REHEARSAL_AUTHORIZED=true` only for that machine and only while the owner is present.
+6. Create a **fictional** rehearsal copy first (`authorize_owner_rehearsal=true`, `confirm_fictional_only=true`). Verify checksums. Rollback.
+7. Only then, in a later authorized session, import family media into the **existing** protected project IDs using the existing private Movie Studio library — never through git, CI logs, or a new provider.
+8. Do not duplicate those IDs. Do not upload family media to a rehearsal folder. Rehearsal remains JSON-only.
+
+## 8. First-test readiness checklist
+
+- [x] Review branch ancestry includes #755 + camera + seam commits
+- [x] Size-aware six-character staging with automated overlap tests
+- [x] Speaker-matched captions in SRT and burned frames (technical)
+- [x] Missing-asset and missing-TTS fail closed
+- [x] Kids Letters + Magical Forest frozen
+- [x] Fictional rehearsal copy / deny / rollback
+- [x] A–G technical fixtures with decode + checksums
+- [ ] Human A/V watch of B/C/E/F on a real display/speakers
+- [ ] 90-second educational encode at full length
+- [ ] 1800s six-chapter cinema encode
+- [ ] Phoneme-accurate lip sync (no $0 engine)
+- [ ] Authorized recorded singing / vocals
+- [ ] Live AI Director (no $0 local model verified)
+- [ ] Owner acceptance of Magical Forest / Kids Letters (blocked on purpose)
+- [ ] Staging or public access
+
+## 9. Remaining blockers
+
+| Blocker | Why | What remains |
+|---|---|---|
+| 90s / 1800s customer-quality picture | Zero extra spend; long encodes are not claimed as cinema | Owner may later run uncapped local ffmpeg on this branch |
+| Photoreal animation | Not in included stack | Keep puppet-keyframe label |
+| Phoneme lip sync | No included phoneme aligner | Mouth RMS/windows only |
+| Singing / licensed catalog | No authorized vocal model; reconstruction forbidden | Instrumental original scores only |
+| Live AI assistant | Live model BLOCKED until a verified $0 local runtime exists | Templates remain labeled templates |
+| Family productions | Guard holds; rehearsal is fictional JSON only | Separate owner-approved private import |
+| Staging / public | Release STOP; no deploy | Independent review, then a later authorization |
+
+## 10. Rollback
+
+1. Leave `NOVA_CREATIVE_DIRECTOR_V2_ENABLED` unset/false.
+2. Do not merge this branch into #755, staging, or main.
+3. `git checkout cursor/creative-studio-v2-staging-review-a35a` restores PR #755 at `1822b1d9`.
+4. Camera/seam-only review head is `6fac7b63` if this quality-pass commit must be dropped.
+5. Delete `/tmp/amicor-director-v2-owner-acceptance-2026-12-31` and any `NOVA_CREATIVE_DIRECTOR_ISOLATED_ROOT` tree. No Creative media root is used.
+6. Rehearsal rollback: `rehearsal_rollback` with the copy id, or delete `…/rehearsal-copies/<owner>/<id>/` only.
+
+## 11. Next safe action
+
+Independent owner review of this branch and the `/tmp` artifacts. **Do not** merge, deploy, enable paid generation, or test family productions until that review. If authorized next, run a watched 90s Harbor Tide Lesson encode locally with `NOVA_CREATIVE_DIRECTOR_ACCEPTANCE_SECONDS` unset, still on this review branch, still with Release STOP on.

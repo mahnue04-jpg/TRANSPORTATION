@@ -80,6 +80,7 @@ def test_fixtures_are_original_and_not_protected():
     assert "Mahyen" not in blob
     assert "Issa" not in blob
     assert "Yeawon" not in blob
+    assert "Kids Letters" not in blob
     for key in (
         "social_media_video",
         "business_commercial",
@@ -89,6 +90,7 @@ def test_fixtures_are_original_and_not_protected():
         "movie",
         "business_production_package",
         "image_production",
+        "educational_cartoon",
     ):
         assert key in FIXTURES
 

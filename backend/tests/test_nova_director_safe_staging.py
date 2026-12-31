@@ -1,0 +1,159 @@
+"""Size-aware six-character staging and speaker-matched captions. Fictional only."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from app.core.nova.creative_studio.director_acceptance import FIXTURES, _session_fixture, render_category_preview
+from app.core.nova.creative_studio.director_motion import (
+    assemble_talking_clip,
+    draw_motion_frame,
+    parse_spoken_caption,
+    safe_cast_slots,
+    speaker_index_for_caption,
+    timed_speech_cues,
+)
+
+
+SIX = FIXTURES["educational_cartoon"]["characters"]
+
+
+def _boxes_overlap(a, b, *, pad: int = 1) -> bool:
+    return min(a[2], b[2]) - max(a[0], b[0]) > pad and min(a[3], b[3]) - max(a[1], b[1]) > pad
+
+
+def test_safe_cast_slots_six_characters_do_not_overlap_or_leave_frame():
+    width, height = 960, 540
+    title_bar, caption_bar = 70, 70
+    heights = [float(row["relative_height"]) for row in SIX]
+    slots = safe_cast_slots(6, width=width, height=height, title_bar=title_bar, caption_bar=caption_bar, relative_heights=heights)
+    assert len(slots) == 6
+    for slot in slots:
+        left, top, right, bottom = slot["box"]
+        assert left >= 0
+        assert top >= title_bar - 8
+        assert right <= width
+        assert bottom <= height - caption_bar + 8
+        assert bottom > top
+        assert right > left
+    for i, slot in enumerate(slots):
+        for other in slots[i + 1 :]:
+            assert not _boxes_overlap(slot["box"], other["box"]), (slot["box"], other["box"])
+
+
+def test_session_fixture_does_not_replace_attributed_captions_with_prompt():
+    fx = _session_fixture(
+        "educational_cartoon",
+        {
+            "title": FIXTURES["educational_cartoon"]["title"],
+            "prompt": "Harbor Tide Lesson six friends count the buoys",
+            "plan": {"title": FIXTURES["educational_cartoon"]["title"], "characters": SIX},
+        },
+    )
+    assert fx["captions"][0].startswith("Mira Quill:")
+    assert "Six buoys mark the harbor path." in fx["captions"][0]
+    assert fx["characters"][1]["name"] == "Theo Reed"
+    assert fx["characters"][1]["relative_height"] == 1.18
+    assert fx["characters"][1]["wardrobe"] == "navy vest"
+
+
+def test_speaker_caption_matches_named_cast_member():
+    assert parse_spoken_caption("Mira Quill: Six buoys mark the harbor path.") == (
+        "Mira Quill",
+        "Six buoys mark the harbor path.",
+    )
+    assert speaker_index_for_caption("Calder Finch: Four leans toward the channel.", SIX) == 3
+    assert speaker_index_for_caption("Unknown: hello", SIX) is None
+
+
+def test_timed_speech_cues_keep_speaker_prefix():
+    captions = [(0.0, 1.0, "Mira Quill: Six buoys mark the harbor path."), (1.0, 2.0, "Theo Reed: Count with me.")]
+    timed = timed_speech_cues(captions, ["Six buoys mark the harbor path.", "Count with me."], 2.0)
+    assert timed[0][2].startswith("Mira Quill:")
+    assert timed[1][2].startswith("Theo Reed:")
+    assert "Six buoys" in timed[0][2]
+
+
+def test_draw_motion_frame_keeps_six_distinct_wardrobe_colors():
+    frame = draw_motion_frame(
+        width=960,
+        height=540,
+        palette=((36, 64, 96), (212, 176, 112)),
+        title="Harbor Tide Lesson",
+        caption="Mira Quill: Six buoys mark the harbor path.",
+        characters=SIX,
+        t=0.4,
+        duration=2.0,
+        shot_index=0,
+        shot_count=2,
+        fade=1.0,
+        mouth=0.5,
+    )
+    assert frame.size == (960, 540)
+    pixels = set()
+    for character in SIX:
+        pixels.add(tuple(character["color"]))
+    found = 0
+    for color in pixels:
+        match = 0
+        for x in range(0, 960, 4):
+            for y in range(80, 450, 4):
+                if frame.getpixel((x, y)) == color:
+                    match += 1
+        if match >= 8:
+            found += 1
+    assert found >= 6
+
+
+def test_missing_assigned_artwork_fails_closed(tmp_path: Path):
+    from app.core.nova.creative_studio.director import DirectorError
+
+    with pytest.raises(DirectorError) as exc:
+        assemble_talking_clip(
+            work=tmp_path / "encode",
+            output=tmp_path / "missing.mp4",
+            seconds=1.0,
+            width=320,
+            height=180,
+            palette=((24, 48, 72), (196, 140, 64)),
+            title="Harbor Tide Lesson",
+            characters=[{"name": "Mira Quill", "color": (216, 140, 88), "image_path": str(tmp_path / "absent.png")}],
+            captions=[(0.0, 1.0, "Mira Quill: hello")],
+            dialogue=["Mira Quill: hello"],
+            fps=6,
+        )
+    assert exc.value.code == "ASSET_MISSING"
+    assert "generic" in exc.value.message.lower() or "substitute" in exc.value.message.lower()
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required")
+def test_educational_cartoon_short_encode_speaker_captions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_ACCEPTANCE_SECONDS", "2")
+    session = {
+        "id": "sess_lesson",
+        "owner_id": "owner-a",
+        "category": "educational_cartoon",
+        "title": "Harbor Tide Lesson — six friends count the buoys",
+        "prompt": "Harbor Tide Lesson six friends count the buoys",
+        "preview_epoch": 0,
+        "plan": {
+            "title": "Harbor Tide Lesson — six friends count the buoys",
+            "characters": SIX,
+        },
+    }
+    result = render_category_preview(session, tmp_path / "accept")
+    assert result["acceptance_id"] == "B01"
+    assert result["quality"]["cast_count"] == 6
+    assert result["quality"]["lip_sync"] is False
+    assert result["quality"]["phoneme_accurate"] is False
+    assert result["quality"]["human_av_review"] == "NOT_RUN"
+    video = next(row for row in result["artifacts"] if row["kind"] == "video")
+    srt = next(row for row in result["artifacts"] if row["kind"] == "caption")
+    assert Path(video["path"]).is_file()
+    text = Path(srt["path"]).read_text(encoding="utf-8")
+    assert "Mira Quill:" in text
+    assert "Lina Reed:" in text
+    assert "Mahyen" not in text
+    assert result["quality"]["motion_probe"]["stuck_frame"] is False
+    assert result["quality"]["motion_probe"]["black_frame"] is False

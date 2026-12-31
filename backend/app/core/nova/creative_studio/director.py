@@ -27,6 +27,11 @@ from app.core.nova.creative_studio.director_protect import (
     assert_fixture_is_original,
     assert_not_protected,
 )
+from app.core.nova.creative_studio.director_rehearsal import (
+    RehearsalError,
+    create_rehearsal_copy,
+    rollback_rehearsal_copy,
+)
 from app.core.nova.creative_studio.flags import RELEASE_STOP_ACTIVE, director_v2_enabled
 from app.core.nova.creative_studio.generation import generate_content_pack
 from app.core.nova.creative_studio.models import new_id
@@ -278,6 +283,16 @@ ACTION_REGISTRY = {
         "requires_approval": False,
         "description": "Retry the last safe Director step.",
     },
+    "rehearsal_copy": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Owner-only isolated JSON rehearsal copy of a fictional mock. Never copies family media.",
+    },
+    "rehearsal_rollback": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Delete a rehearsal copy folder. Source session IDs and files stay.",
+    },
 }
 
 CUSTOMER_NEXT_ACTION = {
@@ -302,6 +317,8 @@ CUSTOMER_NEXT_ACTION = {
     "set_mode": "Stay in Guided, Automatic, or Professional. Permissions do not change.",
     "back": "Return to the previous stage. Accepted files are kept.",
     "retry": "Retry the last safe step.",
+    "rehearsal_copy": "Create an isolated fictional rehearsal copy. Family projects stay frozen.",
+    "rehearsal_rollback": "Remove a rehearsal copy. Originals stay.",
 }
 
 STAGE_NEXT_ACTION = {
@@ -893,6 +910,8 @@ class CreativeDirector:
                 result = self._dispatch(session, name, payload or {}, request_id=req)
             except ProtectedProjectError as exc:
                 raise DirectorError(exc.code, exc.message, http_status=403) from exc
+            except RehearsalError as exc:
+                raise DirectorError(exc.code, exc.message, http_status=exc.http_status) from exc
             except DirectorError:
                 raise
             except Exception as exc:
@@ -1297,6 +1316,25 @@ class CreativeDirector:
                 _cancel_flag(owner_id, session_id).clear()
                 return self._dispatch(session, name, payload, request_id=request_id)
             return {"ok": True, "message": "Nothing to retry. Continue from the next step shown."}
+        if action == "rehearsal_copy":
+            result = create_rehearsal_copy(
+                session,
+                owner_id=str(session.get("owner_id") or ""),
+                authorize_owner_rehearsal=payload.get("authorize_owner_rehearsal") is True,
+                confirm_fictional_only=payload.get("confirm_fictional_only") is True,
+            )
+            session.setdefault("rehearsal_copies", []).append(
+                {"id": result["rehearsal_id"], "at": _now(), "source_session_id": result["source_session_id"]}
+            )
+            return result
+        if action == "rehearsal_rollback":
+            rehearsal_id = str(payload.get("rehearsal_id") or "").strip()
+            if not rehearsal_id:
+                raise DirectorError("INVALID_INPUT", "rehearsal_id is required")
+            result = rollback_rehearsal_copy(str(session.get("owner_id") or ""), rehearsal_id)
+            copies = [row for row in session.get("rehearsal_copies") or [] if row.get("id") != rehearsal_id]
+            session["rehearsal_copies"] = copies
+            return result
         raise DirectorError("UNKNOWN_ACTION", "That Director action is not in the allowlist.")
 
     def _update_plan(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
@@ -2101,6 +2139,8 @@ class CreativeDirector:
         mapping = (
             ("soundtrack", "original_soundtrack"),
             ("music video", "music_video"),
+            ("educational cartoon", "childrens_story"),
+            ("lesson", "childrens_story"),
             ("children", "childrens_story"),
             ("kids story", "childrens_story"),
             ("social", "social_media_video"),

@@ -24,7 +24,12 @@ from app.core.nova.creative_studio.director_media import (
     write_srt,
     write_zip,
 )
-from app.core.nova.creative_studio.director_motion import MOTION_VISIBLE_CAST, assemble_talking_clip, motion_probe_frames
+from app.core.nova.creative_studio.director_motion import (
+    MOTION_VISIBLE_CAST,
+    assemble_talking_clip,
+    motion_probe_frames,
+    parse_spoken_caption,
+)
 from app.core.nova.creative_studio.director_protect import assert_fixture_is_original, assert_not_protected
 
 # Entirely original fictional identities. Do not reuse owner-project names.
@@ -71,12 +76,12 @@ FIXTURES: dict[str, dict[str, Any]] = {
         "width": 960,
         "height": 540,
         "captions": [
-            "Pip folded a paper moon and set it on the hill.",
-            "Tilda the lantern-cart mapper hummed a new path.",
-            "The crease turned, and Pip waved the lantern twice.",
-            "Tilda counted the next harbor mark aloud.",
-            "They shared the map and waited for the glow.",
-            "They followed the silver crease until morning.",
+            "Pip Quill: I folded a paper moon and set it on the hill.",
+            "Tilda Map: I hummed a new path for the lantern-cart.",
+            "Pip Quill: The crease turned, so I waved the lantern twice.",
+            "Tilda Map: I counted the next harbor mark aloud.",
+            "Pip Quill: We shared the map and waited for the glow.",
+            "Tilda Map: We followed the silver crease until morning.",
         ],
         "characters": [
             {"name": "Pip Quill", "color": (216, 140, 88)},
@@ -158,6 +163,32 @@ FIXTURES: dict[str, dict[str, Any]] = {
         "palette_background": ((36, 56, 44), (120, 148, 96)),
         "palette_marketing": ((88, 64, 48), (212, 180, 120)),
     },
+    "educational_cartoon": {
+        "brand": "Harbor Tide Lesson",
+        "title": "Harbor Tide Lesson — six friends count the buoys",
+        "cta": "",
+        "seconds": 90,
+        "width": 960,
+        "height": 540,
+        "file_stem": "B01-harbor-tide-lesson",
+        "captions": [
+            "Mira Quill: Six buoys mark the harbor path.",
+            "Theo Reed: Count with me: one, then two.",
+            "Nia Lamp: Three sits by the quiet dock.",
+            "Calder Finch: Four leans toward the channel.",
+            "Remy Cole: Five is the last red mark.",
+            "Lina Reed: Six, and the lesson is done.",
+        ],
+        "characters": [
+            {"name": "Mira Quill", "color": (216, 140, 88), "relative_height": 0.92, "wardrobe": "amber coat"},
+            {"name": "Theo Reed", "color": (72, 124, 168), "relative_height": 1.18, "wardrobe": "navy vest"},
+            {"name": "Nia Lamp", "color": (188, 96, 120), "relative_height": 0.86, "wardrobe": "rose scarf"},
+            {"name": "Calder Finch", "color": (96, 140, 108), "relative_height": 1.10, "wardrobe": "olive apron"},
+            {"name": "Remy Cole", "color": (168, 84, 64), "relative_height": 1.00, "wardrobe": "copper jacket"},
+            {"name": "Lina Reed", "color": (196, 132, 72), "relative_height": 0.96, "wardrobe": "brass lantern pin"},
+        ],
+        "palette": ((36, 64, 96), (212, 176, 112)),
+    },
 }
 
 
@@ -217,7 +248,25 @@ def _session_fixture(category: str, session: dict[str, Any]) -> dict[str, Any]:
                 color = tuple(max(0, min(255, int(c))) for c in color)
             except (TypeError, ValueError):
                 color = fallback
-        painted.append({"name": name[:40], "color": tuple(color)})
+        identity = {"name": name[:40], "color": tuple(color)}
+        try:
+            height = float(row.get("relative_height") or 0)
+        except (TypeError, ValueError):
+            height = 0.0
+        if height <= 0:
+            match = next((item for item in (fx.get("characters") or []) if str(item.get("name") or "") == name[:40]), None)
+            try:
+                height = float((match or {}).get("relative_height") or 1.0)
+            except (TypeError, ValueError):
+                height = 1.0
+        identity["relative_height"] = height
+        wardrobe = str(row.get("wardrobe") or row.get("clothing") or "").strip()
+        if not wardrobe:
+            match = next((item for item in (fx.get("characters") or []) if str(item.get("name") or "") == name[:40]), None)
+            wardrobe = str((match or {}).get("wardrobe") or (match or {}).get("clothing") or "").strip()
+        if wardrobe:
+            identity["wardrobe"] = wardrobe[:80]
+        painted.append(identity)
     if painted:
         fx["cast_planned"] = len(painted)
         fx["characters"] = painted
@@ -228,8 +277,13 @@ def _session_fixture(category: str, session: dict[str, Any]) -> dict[str, Any]:
     prompt = str(session.get("prompt") or plan.get("prompt") or "").strip()
     if prompt and fx.get("captions"):
         captions = list(fx["captions"])
-        captions[0] = prompt[:90]
-        fx["captions"] = captions
+        speaker, _line = parse_spoken_caption(captions[0])
+        if speaker:
+            # Keep assigned speaker-to-line captions. Never replace dialogue with the prompt.
+            pass
+        else:
+            captions[0] = prompt[:90]
+            fx["captions"] = captions
     brief = session.get("customer_brief") or plan.get("customer_brief") or {}
     if isinstance(brief, dict) and brief:
         for key in (
@@ -277,6 +331,8 @@ def render_category_preview(session: dict[str, Any], root: Path, *, longform_sec
         return _render_commercial(work, session)
     if category == "childrens_story":
         return _render_story(work, session)
+    if category == "educational_cartoon":
+        return _render_educational_cartoon(work, session)
     if category == "music_video":
         return _render_music_video(work, session)
     if category == "original_soundtrack":
@@ -487,11 +543,74 @@ def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _render_educational_cartoon(work: Path, session: dict[str, Any]) -> dict[str, Any]:
+    from app.core.nova.creative_studio.director_motion import attributed_dialogue
+
+    fx = _session_fixture("educational_cartoon", session)
+    stem = str(fx.get("file_stem") or "B01-harbor-tide-lesson")
+    video = work / f"{stem}.mp4"
+    seconds = _test_seconds(fx["seconds"])
+    lines = attributed_dialogue(list(fx["captions"]), list(fx["characters"]))
+    captions = _timed_captions(lines, seconds)
+    write_srt(work / f"{stem}.srt", captions)
+    probe = assemble_talking_clip(
+        work=work / "encode",
+        output=video,
+        seconds=seconds,
+        width=fx["width"],
+        height=fx["height"],
+        palette=fx["palette"],
+        title=fx["title"],
+        characters=fx["characters"],
+        captions=captions,
+        dialogue=lines,
+        mood="warm",
+        genre="instrumental",
+        **_clip_imported_kwargs(session),
+    )
+    evidence = motion_probe_frames(video, [0.2, max(0.6, seconds / 2), max(0.8, seconds - 0.12)], work / "frames")
+    sfx = work / f"{stem}-buoy.wav"
+    write_score_wav(sfx, seconds=min(1.0, seconds), mood="bright", genre="instrumental")
+    return {
+        "ok": True,
+        "message": (
+            "Fictional six-character educational cartoon assembled with size-aware staging, "
+            "speaker-matched captions, and local synthetic narration when espeak-ng is present. "
+            "Not a 90-second finished production when shortened by the test cap. "
+            "Not photoreal. Not phoneme-accurate lip sync. Not Magical Forest. Not Kids Letters. "
+            "Original instrumental SFX only; not singing."
+        ),
+        "acceptance_id": "B01",
+        "artifacts": [
+            _artifact("video", video, probe),
+            _artifact("caption", work / f"{stem}.srt"),
+            _artifact("sfx", sfx, {"original": True, "singing": False, "voice_kind": "instrumental_only"}),
+        ],
+        "quality": {
+            "duration_target": fx["seconds"],
+            "cast_count": len(fx["characters"]),
+            "speaker_matched_captions": True,
+            "genuine_photoreal_motion": False,
+            "lip_sync": False,
+            "phoneme_accurate": False,
+            "voice_kind": probe.get("voice_kind"),
+            "missing_capability": probe.get("missing_capability"),
+            "render_mode": probe.get("render_mode") or "illustrated_puppet_keyframes",
+            "quality_class": probe.get("quality_class") or "draft_placeholder",
+            "motion_probe": evidence,
+            "human_av_review": "NOT_RUN",
+            "owner_acceptance": "NOT_RUN",
+        },
+    }
+
+
 def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     fx = _session_fixture("childrens_story", session)
     video = work / "A03-pip-paper-moon.mp4"
     seconds = _test_seconds(fx["seconds"])
-    lines = list(fx["captions"] or ["Pip folded a paper moon and set it on the hill."])
+    from app.core.nova.creative_studio.director_motion import attributed_dialogue
+
+    lines = attributed_dialogue(list(fx["captions"] or ["Pip Quill: I folded a paper moon and set it on the hill."]), list(fx["characters"]))
     captions = _timed_captions(lines, seconds)
     write_srt(work / "A03-pip-paper-moon.srt", captions)
     probe = assemble_talking_clip(

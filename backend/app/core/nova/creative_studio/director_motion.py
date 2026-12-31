@@ -35,6 +35,7 @@ from app.core.nova.creative_studio.director_protect import assert_fixture_is_ori
 
 MOTION_VISIBLE_CAST = 6
 _DEFAULT_CAST = [{"name": "Cast", "color": (80, 120, 160)}]
+_SPEAKER_CAPTION_RE = re.compile(r"^([A-Za-z][A-Za-z0-9 .'-]{0,24}):\s+(.+)$")
 
 
 def visible_cast(characters: list[dict[str, Any]] | None, *, planned_count: int | None = None) -> tuple[list[dict[str, Any]], int]:
@@ -151,14 +152,22 @@ def timed_speech_cues(
             continue
         caption_rows.append((window[0], window[1], str(text).strip()))
     if spoken and caption_rows and len(spoken) == len(caption_rows):
-        return [(start, end, line) for (start, end, _caption), line in zip(caption_rows, spoken)]
+        aligned: list[tuple[float, float, str]] = []
+        for (start, end, caption), line in zip(caption_rows, spoken):
+            cap_speaker, cap_line = parse_spoken_caption(caption)
+            line_speaker, spoken_line = parse_spoken_caption(line)
+            speaker = line_speaker or cap_speaker
+            text = spoken_line or cap_line or str(line).strip()
+            aligned.append((start, end, format_spoken_caption(speaker, text)))
+        return aligned
     if spoken:
         width = duration / len(spoken)
         rows: list[tuple[float, float, str]] = []
         for index, line in enumerate(spoken):
             start = index * width
             end = duration if index == len(spoken) - 1 else (index + 1) * width
-            rows.append((start, end, line))
+            speaker, spoken_line = parse_spoken_caption(line)
+            rows.append((start, end, format_spoken_caption(speaker, spoken_line or line)))
         return rows
     return caption_rows
 
@@ -170,6 +179,152 @@ def extras_overlay_text(extras: int, *, width: int) -> str:
     if int(width) < 640:
         return f"+{extras} more planned"
     return f"+{extras} more planned, not dropped"
+
+
+def parse_spoken_caption(text: str) -> tuple[str | None, str]:
+    """Split 'Name: line' captions. Unattributed text is returned unchanged."""
+    raw = " ".join(str(text or "").split())
+    match = _SPEAKER_CAPTION_RE.match(raw)
+    if not match:
+        return None, raw
+    return match.group(1).strip(), match.group(2).strip()
+
+
+def format_spoken_caption(speaker: str | None, line: str) -> str:
+    spoken = " ".join(str(line or "").split())
+    name = " ".join(str(speaker or "").split())
+    if name and spoken:
+        return f"{name}: {spoken}"
+    return spoken or name
+
+
+def attributed_dialogue(captions: list[str], characters: list[dict[str, Any]] | None) -> list[str]:
+    """Assign each caption to a cast member. Never invent a missing speaker."""
+    cast = list(characters or [])
+    rows: list[str] = []
+    for index, text in enumerate(captions or []):
+        speaker, line = parse_spoken_caption(text)
+        if speaker:
+            rows.append(format_spoken_caption(speaker, line))
+            continue
+        if not line:
+            continue
+        if not cast:
+            rows.append(line)
+            continue
+        name = str(cast[index % len(cast)].get("name") or "").strip()
+        rows.append(format_spoken_caption(name or None, line))
+    return rows
+
+
+def speaker_index_for_caption(caption: str, characters: list[dict[str, Any]]) -> int | None:
+    speaker, _line = parse_spoken_caption(caption)
+    if not speaker:
+        return None
+    wanted = speaker.casefold()
+    for index, character in enumerate(characters):
+        name = str(character.get("name") or "").strip()
+        if name and name.casefold() == wanted:
+            return index
+    return None
+
+
+def puppet_extent(scale: int) -> tuple[int, int, int, int]:
+    """Bounding box relative to (cx, cy): left, top, right, bottom including feet."""
+    half = int(scale) + 8
+    top = int(2.28 * scale)
+    bottom = int(0.58 * scale)
+    return (-half, -top, half, bottom)
+
+
+def safe_cast_slots(
+    count: int,
+    *,
+    width: int,
+    height: int,
+    title_bar: int,
+    caption_bar: int,
+    relative_heights: list[float] | None = None,
+) -> list[dict[str, Any]]:
+    """Non-overlapping lanes with visible heads and feet. Size-aware for up to six."""
+    n = max(1, min(int(count), MOTION_VISIBLE_CAST))
+    usable_top = max(8, int(title_bar) + 6)
+    usable_bottom = min(int(height) - 8, int(height) - max(24, int(caption_bar)) - 6)
+    if usable_bottom - usable_top < 36:
+        usable_top = 8
+        usable_bottom = int(height) - 8
+    usable_h = max(36, usable_bottom - usable_top)
+    usable_left = 10
+    usable_right = int(width) - 10
+    usable_w = max(40, usable_right - usable_left)
+    if n <= 3:
+        rows, cols = 1, n
+    elif n == 4:
+        rows, cols = 2, 2
+    else:
+        rows, cols = 2, 3
+    slot_w = usable_w / float(cols)
+    row_gap = 10 if rows > 1 else 0
+    slot_h = (usable_h - row_gap * (rows - 1)) / float(rows)
+    heights = list(relative_heights or [])
+    while len(heights) < n:
+        heights.append(1.0)
+    slots: list[dict[str, Any]] = []
+    for index in range(n):
+        row = index // cols
+        col = index % cols
+        row_count = min(cols, n - row * cols)
+        cx = int(usable_left + ((col + 0.5) / max(1, row_count)) * (row_count * slot_w))
+        relative = max(0.55, min(1.35, float(heights[index] or 1.0)))
+        vertical_fit = 0.24 if rows > 1 else 0.34
+        max_scale = min(slot_w * 0.28, slot_h * vertical_fit) * relative
+        scale = max(8, int(max_scale))
+        left, top, right, bottom = puppet_extent(scale)
+        band_top = usable_top + row * (slot_h + row_gap)
+        cy = int(band_top + slot_h * 0.72)
+        cy = min(usable_bottom - bottom, max(usable_top - top, cy))
+        cx = min(usable_right - right, max(usable_left - left, cx))
+        slots.append(
+            {
+                "index": index,
+                "cx": cx,
+                "cy": cy,
+                "scale": scale,
+                "row": row,
+                "col": col,
+                "box": (cx + left, cy + top, cx + right, cy + bottom),
+            }
+        )
+    for _pass in range(6):
+        moved = False
+        for i, slot in enumerate(slots):
+            l, t, r, b = slot["box"]
+            for other in slots[:i]:
+                ol, ot, oright, ob = other["box"]
+                overlap_x = min(r, oright) - max(l, ol)
+                overlap_y = min(b, ob) - max(t, ot)
+                if overlap_x > 2 and overlap_y > 2:
+                    if slot["row"] != other["row"]:
+                        shift_y = max(4, overlap_y)
+                        if slot["cy"] >= other["cy"]:
+                            slot["cy"] += shift_y
+                        else:
+                            slot["cy"] -= shift_y
+                    else:
+                        shift = max(4, overlap_x)
+                        if slot["cx"] >= other["cx"]:
+                            slot["cx"] += shift
+                        else:
+                            slot["cx"] -= shift
+                    left, top, right, bottom = puppet_extent(slot["scale"])
+                    slot["cx"] = min(usable_right - right, max(usable_left - left, slot["cx"]))
+                    slot["cy"] = min(usable_bottom - bottom, max(usable_top - top, slot["cy"]))
+                    slot["box"] = (slot["cx"] + left, slot["cy"] + top, slot["cx"] + right, slot["cy"] + bottom)
+                    l, t, r, b = slot["box"]
+                    moved = True
+        if not moved:
+            break
+    return slots
 
 
 _FONT_CACHE: dict[tuple[str, int], ImageFont.ImageFont] = {}
@@ -202,6 +357,16 @@ def _font(size: int) -> ImageFont.ImageFont:
     font = ImageFont.load_default()
     _FONT_CACHE[key] = font
     return font
+
+
+def _number_height(value: Any, fallback: float = 1.0) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return float(fallback)
+    if number <= 0:
+        return float(fallback)
+    return max(0.55, min(1.35, number))
 
 
 def _rgb(value: Any, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
@@ -278,6 +443,19 @@ def speak_timed_cues(
     musical bed can continue. Not phoneme lip sync.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
+    binary = shutil.which("espeak-ng") or shutil.which("espeak")
+    if not binary:
+        return {
+            "ok": False,
+            "engine": None,
+            "path": None,
+            "narration": False,
+            "missing_capability": "espeak-ng",
+            "reason": "espeak-ng is not installed. Local synthetic narration is unavailable. Silence was not labeled as singing or recorded vocals.",
+            "lip_sync": False,
+            "phoneme_accurate": False,
+            "paid_provider_charges": False,
+        }
     duration = max(0.2, float(seconds))
     total = max(1, int(duration * rate))
     bed = array.array("h", [0] * total)
@@ -348,8 +526,11 @@ def speak_timed_cues(
         "narration": any_ok,
         "license": "GPL-3.0-or-later",
         "lip_sync": False,
+        "phoneme_accurate": False,
         "mouth_cues": "timed_scene_windows",
         "cues": placed,
+        "missing_capability": None if any_ok else "espeak-ng",
+        "reason": None if any_ok else "local synthetic narration failed; silence was not labeled as singing or recorded vocals",
         "paid_provider_charges": False,
     }
 
@@ -476,18 +657,22 @@ def draw_motion_frame(
     cast, extras = visible_cast(characters)
     n = max(1, len(cast))
     interacting = n >= 2 and (shot_index % 2 == 1)
+    caption_speaker = speaker_index_for_caption(caption, cast)
+    relative = [_number_height(character.get("relative_height"), 1.0) for character in cast]
+    # Reserve bars before placing bodies so feet and faces stay in the live picture.
+    title_bar = max(56, int(height * 0.16))
+    caption_bar = max(36, int(height * 0.16))
+    slots = safe_cast_slots(n, width=width, height=height, title_bar=title_bar, caption_bar=caption_bar, relative_heights=relative)
     for index, character in enumerate(cast):
         color = _rgb(character.get("color"), (80, 120, 160))
-        lane = (index + 1) / (n + 1)
-        travel = math.sin(t * 0.7 + index) * 0.08
-        cx = int(width * (lane + travel)) + pan
-        if interacting and index == 0:
-            cx += int(18 * math.sin(t * 2.1))
-        if interacting and index == 1:
-            cx -= int(18 * math.sin(t * 2.1))
-        cy = ground_y - int(height * 0.04) + cam_y
-        scale = int(min(width, height) * (0.09 if height > width else 0.11))
-        facing = 1 if travel >= 0 else -1
+        slot = slots[index]
+        sway = int(3 * math.sin(t * 0.7 + index))
+        # Keep bodies in their lanes. Background may pan; overlapping travel is refused.
+        cx = int(slot["cx"]) + sway
+        cy = int(slot["cy"])
+        scale = int(slot["scale"])
+        facing = 1 if sway >= 0 else -1
+        speaking = caption_speaker == index if caption_speaker is not None else index == shot_index % n
         _draw_character(
             draw,
             cx=cx,
@@ -495,12 +680,13 @@ def draw_motion_frame(
             scale=scale,
             color=color,
             t=t + index * 0.37,
-            mouth=mouth if index == shot_index % n else mouth * 0.25,
+            mouth=mouth if speaking else mouth * 0.18,
             facing=facing,
-            interacting=interacting,
+            interacting=interacting and speaking,
         )
         name = str(character.get("name") or f"Cast {index + 1}")[:16]
-        draw.text((cx - scale, cy + int(scale * 0.55)), name, fill=(250, 248, 242), font=_font(max(12, height // 32)))
+        name_y = min(height - caption_bar - 14, cy + int(scale * 0.52))
+        draw.text((max(8, cx - scale), name_y), name, fill=(250, 248, 242), font=_font(max(11, height // 34)))
     if re.search(r"\blamp\b", title, flags=re.IGNORECASE):
         _draw_lamp(draw, width=width, ground_y=ground_y, t=t, pan=pan, cam_y=cam_y)
     margin = max(14, width // 36)
@@ -708,6 +894,7 @@ def encode_motion_video(
             "render_mode": "illustrated_puppet_keyframes",
             "genuine_photoreal_motion": False,
             "lip_sync": False,
+            "phoneme_accurate": False,
             "mouth_cues": "timed_caption_windows_and_oscillation",
             "illustrated_original": True,
             "paid_provider_charges": False,
@@ -1113,6 +1300,17 @@ def assemble_talking_clip(
     quality_class: str = "draft_placeholder",
 ) -> dict[str, Any]:
     work.mkdir(parents=True, exist_ok=True)
+    for character in characters or []:
+        assigned = character.get("image_path") or character.get("asset_path")
+        if assigned and not Path(str(assigned)).is_file():
+            from app.core.nova.creative_studio.director import DirectorError
+
+            name = str(character.get("name") or "Character").strip() or "Character"
+            raise DirectorError(
+                "ASSET_MISSING",
+                f"{name} assigned artwork is missing. No generic substitute was drawn.",
+                http_status=409,
+            )
     score = work / "score.wav"
     if imported_audio is not None and imported_audio.is_file():
         score = ensure_pcm_wav(imported_audio, work / "imported-score.wav")
@@ -1180,6 +1378,10 @@ def assemble_talking_clip(
         encoded["audio_mix"] = "imported_track" if imported_audio is not None else ("ducked_score_plus_speech" if speech.get("ok") else "original_score_only")
         encoded["quality_class"] = "user_imported"
         encoded["dialogue_lines"] = list(dialogue)
+        encoded["lip_sync"] = False
+        encoded["phoneme_accurate"] = False
+        encoded["caption_source"] = "timed_speech_cues"
+        encoded["voice_kind"] = "imported_recorded" if speech.get("engine") == "imported_audio" else ("synthetic_narration" if speech.get("ok") else "instrumental_only")
         return encoded
     if imported_still is not None and imported_still.is_file():
         beats = None
@@ -1200,8 +1402,8 @@ def assemble_talking_clip(
             height=height,
             palette=palette,
             title=title,
-            caption_fallback=(captions[0][2] if captions else title),
-            captions=captions,
+            caption_fallback=(timed[0][2] if timed else title),
+            captions=timed,
             characters=characters,
             audio_path=audio,
             cta=cta,
@@ -1220,6 +1422,9 @@ def assemble_talking_clip(
         encoded["dialogue_lines"] = list(dialogue)
         encoded["genuine_photoreal_motion"] = False
         encoded["lip_sync"] = False
+        encoded["phoneme_accurate"] = False
+        encoded["caption_source"] = "timed_speech_cues"
+        encoded["missing_capability"] = None if speech.get("ok") or skip_speech else (speech.get("missing_capability") or speech.get("reason") or "local_tts_unavailable")
         encoded["mouth_cues"] = encoded.get("mouth_cues") or "timed_caption_windows_and_oscillation"
         return encoded
     encoded = encode_motion_video(
@@ -1230,7 +1435,7 @@ def assemble_talking_clip(
         palette=palette,
         title=title,
         characters=characters,
-        captions=captions,
+        captions=timed,
         audio_path=audio,
         cta=cta,
         fps=fps,
@@ -1241,4 +1446,10 @@ def assemble_talking_clip(
     encoded["audio_mix"] = "ducked_score_plus_speech" if speech.get("ok") else "original_score_only"
     encoded["dialogue_lines"] = list(dialogue)
     encoded["quality_class"] = quality_class
+    encoded["lip_sync"] = False
+    encoded["phoneme_accurate"] = False
+    encoded["caption_source"] = "timed_speech_cues"
+    encoded["missing_capability"] = None if speech.get("ok") or skip_speech else (speech.get("missing_capability") or speech.get("reason") or "local_tts_unavailable")
+    encoded["speech_ok"] = bool(speech.get("ok"))
+    encoded["voice_kind"] = "imported_recorded" if speech.get("engine") == "imported_audio" else ("synthetic_narration" if speech.get("ok") else "instrumental_only")
     return encoded

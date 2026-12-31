@@ -708,12 +708,18 @@ def render_imported_frame(
         sprite = item["sprite"]
         x = int(item["x"])
         y = int(item["y"])
-        for left, top, right, bottom in occupied:
-            overlap_x = min(x + sprite.width, right) - max(x, left)
-            overlap_y = min(y + sprite.height, bottom) - max(y, top)
-            if overlap_x > sprite.width * 0.35 and overlap_y > sprite.height * 0.35:
-                shift = max(6, overlap_x // 2)
-                x += shift if x + sprite.width // 2 >= (left + right) // 2 else -shift
+        for _pass in range(4):
+            moved = False
+            for left, top, right, bottom in occupied:
+                overlap_x = min(x + sprite.width, right) - max(x, left)
+                overlap_y = min(y + sprite.height, bottom) - max(y, top)
+                if overlap_x > max(2, int(sprite.width * 0.08)) and overlap_y > max(2, int(sprite.height * 0.08)):
+                    shift = max(6, overlap_x)
+                    x += shift if x + sprite.width // 2 >= (left + right) // 2 else -shift
+                    x = max(0, min(x, max(0, width - sprite.width)))
+                    moved = True
+            if not moved:
+                break
         x = max(0, min(x, max(0, width - sprite.width)))
         # Do not mirror approved asymmetric wardrobe/character art.
         if interact and not item["speaking"] and item["role"] in {"crowd", "background"}:
