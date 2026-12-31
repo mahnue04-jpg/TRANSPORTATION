@@ -19,7 +19,11 @@ from app.core.nova.creative_studio.director_media import (
     sha256_file,
     write_srt,
 )
-from app.core.nova.creative_studio.director_motion import assemble_talking_clip
+from app.core.nova.creative_studio.director_motion import (
+    assemble_talking_clip,
+    attributed_dialogue,
+    timed_speech_cues,
+)
 from app.core.nova.creative_studio.director_protect import assert_fixture_is_original, assert_not_protected
 
 CHAPTER_PALETTES = (
@@ -66,6 +70,29 @@ def save_manifest(work: Path, manifest: dict[str, Any]) -> Path:
     tmp.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
     tmp.replace(path)
     return path
+
+
+def chapter_spoken_cues(
+    spec: dict[str, Any],
+    seconds: float,
+    characters: list[dict[str, Any]] | None,
+) -> tuple[list[str], list[tuple[float, float, str]]]:
+    """SRT, burned captions, and local speech share the same attributed lines."""
+    cast = list(characters or [{"name": "Wren Solace", "color": (200, 148, 84)}])
+    names = [str(row.get("name") or "").strip() for row in cast if str(row.get("name") or "").strip()]
+    first = names[0] if names else "Wren Solace"
+    second = names[1] if len(names) > 1 else first
+    first_given = first.split()[0]
+    second_given = second.split()[0]
+    dialogue = attributed_dialogue(
+        [
+            f"{first}: {spec['heading']}. {first_given} traces the lantern map.",
+            f"{second}: {second_given} counts the next harbor mark aloud.",
+        ],
+        cast,
+    )
+    timed = timed_speech_cues([], dialogue, seconds, characters=cast)
+    return dialogue, timed
 
 
 def plan_chapters(
@@ -169,12 +196,9 @@ def render_or_resume_longform(
         chapter_dir.mkdir(parents=True, exist_ok=True)
         palette = CHAPTER_PALETTES[(spec["index"] - 1) % len(CHAPTER_PALETTES)]
         seconds = float(spec["duration_seconds"])
-        caption_end = min(8.0, seconds * 0.4)
-        caption_end = max(0.4, min(caption_end, seconds - 0.4)) if seconds > 0.8 else seconds
-        write_srt(
-            chapter_dir / f"{spec['id']}.srt",
-            [(0.0, caption_end, spec["title"]), (caption_end, seconds, spec["heading"])],
-        )
+        cast = characters or [{"name": "Wren Solace", "color": (200, 148, 84)}]
+        dialogue, timed = chapter_spoken_cues(spec, seconds, cast)
+        write_srt(chapter_dir / f"{spec['id']}.srt", timed)
         if video_path.exists():
             video_path.unlink()
         encoded = assemble_talking_clip(
@@ -185,12 +209,9 @@ def render_or_resume_longform(
             height=height,
             palette=palette,
             title=spec["title"],
-            characters=characters or [{"name": "Wren Solace", "color": (200, 148, 84)}],
-            captions=[(0.0, caption_end, spec["title"]), (caption_end, seconds, spec["heading"])],
-            dialogue=[
-                f"{spec['heading']}. Wren traces the lantern map.",
-                "Bram counts the next harbor mark aloud.",
-            ],
+            characters=cast,
+            captions=timed,
+            dialogue=dialogue,
             mood="warm" if spec["index"] % 2 else "bright",
             genre="cinematic",
             imported_still=imported_still,

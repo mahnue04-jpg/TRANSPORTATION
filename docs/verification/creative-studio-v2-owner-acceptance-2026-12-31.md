@@ -297,3 +297,73 @@ Protected-title guards: Magical Forest Adventure **true**, AMICOR Kids Letters C
 - Offline espeak-ng is synthetic narration, not singing or phoneme-accurate lip sync.
 - Live AI stays **BLOCKED**.
 - Next action: independent owner verification. Do not merge, deploy, or open family productions.
+
+## 14. Follow-up 2026-12-31 — rehearsal source integrity + private quality review
+
+Parent `50919d9a7e20ab41bb9a4e0d7cdffb51077792da`. Review branch `amicor/creative-studio-v2-camera-safety-review`. `[skip ci]`. No merge, deploy, Autofix, paid APIs, or 1800s rerender. Method: ffprobe, ffmpeg full decode, frame extracts, SRT/text, astats. **No human watch or listen.** Existing full-duration files were reused.
+
+### 14.1 Rehearsal source-identity fix
+
+Changing only `manifest.source_session_id` to another fictional id previously left `verify_rehearsal_checksums` at `ok=True` because checksums of `original-locked.json` and `rehearsal-session.json` were untouched, and `_copy_folder_source_id` overwrote source values instead of requiring equality.
+
+Now lookup / verify / complete-copy rollback:
+- refuse extras, child symlinks, and non-regular files in the bounded owner/copy directory **before** reading manifest or checksums
+- require `original-locked.json` id, `rehearsal-session.json` `source_session_id`, and `manifest.source_session_id` nonempty and equal
+- require matching `owner_id` on all three records and matching copy id on session + manifest
+- raise on original or copy checksum mismatch
+- incomplete copies with no manifest can still roll back (empty or original-locked only); mismatched sources or links still fail closed
+
+Magical Forest / Kids Letters guards unchanged.
+
+### 14.2 Existing artifact reuse (no rerender)
+
+All listed files still exist under `/tmp/amicor-director-v2-followup-2026-12-31/exports/owner-a/`. Decode returncode 0. Peak level about −9 to −11 dBFS (WAV −8.98); not 0 dBFS clipping.
+
+| Cat | Technical | Quality / owner | Path · duration · sha256 |
+|---|---|---|---|
+| A UI / lifecycle | **PASS** | **NOT_RUN** owner | 172 local tests; Director V2 default OFF; Release STOP on |
+| B educational 90s | **PASS** | **PARTIAL** (frame/metric only) | `cdir_d1e34aaa8355/acceptance-0/B01-harbor-tide-lesson.mp4` · 90.000s 960×540 h264+aac · `ee9447f16a530aec6bb5f2917142134ed89ae304d7eaa1cc6843907564dbc7f2` · SRT six speakers Mira/Theo/Nia/Calder/Remy/Lina · burned captions match SRT · six-cast no overlap/crop in sampled frames · espeak `synthetic_narration`, not singing · mouth motion is RMS/sine, not phoneme sync |
+| C movie 1800s | **PASS** technical | **FAIL quality correspondence on this encode; not cinema** | `cdir_7c7f8d48b91b/acceptance-0/movie/longform-joined.mp4` · format 1800.128s · video 1800.106s / audio 1800.128s · 6×300.000s chapters · `88933de847b277a1e144db1daf9597768e5586bc2d0a7236ad55b49a93b9739c` · **this file was not rerendered** · chapter SRT is title/heading only; burned captions are spoken lines · hard template cut at 300s · chapters 1–6 reuse the same two dialogue beats · `full_length_customer_quality=false` |
+| D soundtrack | **PASS** | **PARTIAL** | WAV 150.000s pcm_s16le `7d32a7fbf939bfe7926ff1827131b2324047fa0ba3ce861673ddef4b5c60c950` · MP3 150.024s `fbed9ac010cd46d26ac80852c9bd6862fb453ca31a4cce50d595350e46218317` · original score; not vocals; no human listen |
+| E music video | **PASS** | **PARTIAL** | `cdir_124fdd566ec6/acceptance-0/A04-copper-rail-trio.mp4` · 210.000s · `7266903ec5fc17ca3801e02f0aafb3d104a588cc08d838adb81987fd53930fde` · instrumental puppet cuts; caption is scene text, not lyrics · not singing |
+| F commercials 15/30/60 | **PASS** | **PARTIAL** | A02 Northwind · 15.000 `8099fcc043feb9a935dce96cd84dc250d1b5266f37be2d814f6be052568d9aed` / 30.000 `6d7d96eb90203264858f3b2397b2b5962e10c87ab5f3dde9c42aa03c87d78ee8` / 60.000 `493852f3343b7841f898e83801eb2bd8f512823ea9c74e1709109643769316da` · SRT matches burned CTA at sampled 10s · Calder in frame · fictional brand |
+| G ZIP + images + social | **PASS** | **PARTIAL** | ZIP `00e3eec226245c4d88a568f80310f922e74ea15848917aa12cdf032d90b01fa4` · 15 members · social A01 45.000s 540×960 `97cb8c4d257d0e8ce3d50520cbf3f2b1b7c92d42513799af1e619127f33a5309` · vertical title/shot line wraps on the 540px bar |
+| Live AI / singing / phoneme lip-sync | **BLOCKED** | **BLOCKED** | no verified included capability at $0 |
+| Human A/V watch | **NOT_RUN** | **NOT_RUN** | independent owner playback required |
+
+Protected-title guards: Magical Forest Adventure **true**, AMICOR Kids Letters Come Alive **true**. No family media in Git.
+
+### 14.3 Quality fix implemented (short preview only)
+
+Longform now writes chapter SRT from the same attributed spoken cues used for burned captions and local speech (`chapter_spoken_cues`). The existing 1800.128s file still has the old title-only SRT; it was not rebuilt. An 8-second two-chapter fictional preview in tests proves SRT contains `Wren Solace:` / `Bram Kite:` dialogue rather than title-only cues.
+
+### 14.4 Owner playback checklist (actual 90s pilot and 30-minute fixture)
+
+Do not treat this as cinematic acceptance. Play the files at the paths above (or recopy them from this VM before `/tmp` is cleared).
+
+**Harbor Tide Lesson (90s)**
+1. Confirm 90.000s A/V and six SRT speakers in order.
+2. Watch whether each speaker’s mouth is the one named on the caption; expect approximate motion only.
+3. Confirm six puppets stay in-frame without overlap.
+4. Listen for espeak intelligibility; this is synthetic narration, not a child-facing performance.
+
+**Lantern Cartographers join (1800.128s)**
+1. Confirm 6×300s chapter files still decode and the join is 1800.128s.
+2. At 299.5s / 300.5s note the hard palette cut (chapter seam), not a cinematic transition.
+3. This encode’s SRT does **not** match burned dialogue; after this commit, new encodes should. Do not assume the 30-minute file picked up the SRT fix.
+4. Chapters repeat the same two spoken beats. This is a technical assembly, not a 30-minute story.
+5. Owner cinematic pass remains **NOT_RUN**.
+
+**Retrieval (no extra spend, no public links)**
+- Exact files: `/tmp/amicor-director-v2-followup-2026-12-31/exports/owner-a/…` on the review VM (ephemeral).
+- Metric JSON: `/tmp/amicor-director-v2-followup-2026-12-31/private-quality-review.json`
+- Representative frames attached on PR #757 from `/opt/cursor/artifacts/director-v2-private-review/` (PNGs only; no MP4s in Git).
+- To rebuild later locally: `TESTING=true NOVA_CREATIVE_DIRECTOR_V2_ENABLED=true` with `NOVA_CREATIVE_DIRECTOR_ACCEPTANCE_SECONDS` unset, isolated root, fictional fixtures only.
+
+### 14.5 Outstanding blockers
+
+- Human audiovisual watch and owner cinematic acceptance **NOT_RUN**.
+- 1800s join is a technical puppet assembly; repeating chapter dialogue; old SRT on that file.
+- Offline espeak-ng is not singing and not phoneme-accurate lip sync.
+- Live AI stays **BLOCKED**. Options without spending: keep blocked; or a later owner-approved included-capability pass if one is verified in-tree. Do not buy generators.
+- Next action: independent verification of this integrity fix and review evidence. Do not merge, deploy, or open family productions.

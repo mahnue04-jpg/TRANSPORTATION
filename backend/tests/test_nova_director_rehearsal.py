@@ -302,3 +302,119 @@ def test_create_rehearsal_copy_cleans_failed_write(monkeypatch):
         )
     owner_root = rehearsal_root() / "owner-a"
     assert not owner_root.exists() or list(owner_root.iterdir()) == []
+
+
+def _rewrite_json(path: Path, **changes) -> None:
+    import json
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload.update(changes)
+    path.chmod(0o644)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_rehearsal_rejects_tampered_source_mismatch_and_symlink(tmp_path, monkeypatch):
+    import json
+
+    from app.core.nova.creative_studio.director_rehearsal import RehearsalError, load_rehearsal_manifest
+
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_REHEARSAL_AUTHORIZED", "true")
+    director = CreativeDirector()
+    raw = _harbor_session(director)
+    copied = create_rehearsal_copy(
+        raw,
+        owner_id="owner-a",
+        authorize_owner_rehearsal=True,
+        confirm_fictional_only=True,
+    )
+    folder = Path(copied["folder"])
+    rid = copied["rehearsal_id"]
+    source = copied["source_session_id"]
+    verified = verify_rehearsal_checksums("owner-a", rid)
+    assert verified["ok"] is True
+    assert verified["manifest"]["source_session_id"] == source
+
+    manifest_path = folder / "manifest.json"
+    original_bytes = (folder / "original-locked.json").read_bytes()
+    session_bytes = (folder / "rehearsal-session.json").read_bytes()
+    from app.core.nova.creative_studio.director_rehearsal import _sha256_bytes
+
+    _rewrite_json(manifest_path, source_session_id="sess_other_fictional")
+    tampered = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert tampered["original_sha256"] == _sha256_bytes(original_bytes)
+    assert tampered["copy_sha256"] == _sha256_bytes(session_bytes)
+    assert tampered["owner_id"] == "owner-a"
+    assert tampered["rehearsal_id"] == rid
+    with pytest.raises(RehearsalError) as tampered:
+        verify_rehearsal_checksums("owner-a", rid)
+    assert tampered.value.code == "REHEARSAL_SOURCE_MISMATCH"
+    with pytest.raises(RehearsalError) as lookup:
+        load_rehearsal_manifest("owner-a", rid)
+    assert lookup.value.code == "REHEARSAL_SOURCE_MISMATCH"
+    with pytest.raises(RehearsalError) as blocked:
+        rollback_rehearsal_copy("owner-a", rid)
+    assert blocked.value.code == "REHEARSAL_SOURCE_MISMATCH"
+    assert folder.exists()
+
+    _rewrite_json(manifest_path, source_session_id=source)
+    session_path = folder / "rehearsal-session.json"
+    _rewrite_json(session_path, source_session_id="sess_other_fictional")
+    with pytest.raises(RehearsalError) as copy_source:
+        verify_rehearsal_checksums("owner-a", rid)
+    assert copy_source.value.code == "REHEARSAL_SOURCE_MISMATCH"
+    assert folder.exists()
+    _rewrite_json(session_path, source_session_id=source)
+
+    original_path = folder / "original-locked.json"
+    _rewrite_json(original_path, id="sess_other_fictional")
+    with pytest.raises(RehearsalError) as original_source:
+        verify_rehearsal_checksums("owner-a", rid)
+    assert original_source.value.code == "REHEARSAL_SOURCE_MISMATCH"
+    _rewrite_json(original_path, id=source)
+
+    rolled = rollback_rehearsal_copy("owner-a", rid)
+    assert rolled["rolled_back"] is True
+    assert rolled["source_session_id"] == source
+    assert not folder.exists()
+
+    copied2 = create_rehearsal_copy(
+        raw,
+        owner_id="owner-a",
+        authorize_owner_rehearsal=True,
+        confirm_fictional_only=True,
+    )
+    folder2 = Path(copied2["folder"])
+    locked = folder2 / "original-locked.json"
+    locked.unlink()
+    locked.symlink_to(tmp_path / "outside-original.json")
+    (tmp_path / "outside-original.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(RehearsalError) as link_exc:
+        verify_rehearsal_checksums("owner-a", copied2["rehearsal_id"])
+    assert link_exc.value.code == "REHEARSAL_PATH_REFUSED"
+    with pytest.raises(RehearsalError) as link_rb:
+        rollback_rehearsal_copy("owner-a", copied2["rehearsal_id"])
+    assert link_rb.value.code == "REHEARSAL_PATH_REFUSED"
+    assert folder2.exists()
+
+
+def test_incomplete_copy_refuses_mismatched_sources(monkeypatch):
+    import json
+
+    from app.core.nova.creative_studio.director_rehearsal import RehearsalError
+
+    monkeypatch.setenv("NOVA_CREATIVE_DIRECTOR_REHEARSAL_AUTHORIZED", "true")
+    copy_id = "rehearsal_eeeeeeeeeeee"
+    folder = rehearsal_folder("owner-a", copy_id)
+    folder.mkdir(parents=True)
+    (folder / "original-locked.json").write_text(
+        json.dumps({"id": "sess_harbor", "owner_id": "owner-a"}),
+        encoding="utf-8",
+    )
+    (folder / "rehearsal-session.json").write_text(
+        json.dumps({"id": copy_id, "source_session_id": "sess_other_fictional", "owner_id": "owner-a"}),
+        encoding="utf-8",
+    )
+    with pytest.raises(RehearsalError) as mismatch:
+        rollback_rehearsal_copy("owner-a", copy_id)
+    assert mismatch.value.code == "REHEARSAL_SOURCE_MISMATCH"
+    assert folder.exists()

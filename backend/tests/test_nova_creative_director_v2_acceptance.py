@@ -158,6 +158,51 @@ def test_longform_resume_does_not_redo_verified_chapters(tmp_path):
     assert second["output"]["genuine_photoreal_motion"] is False
 
 
+def test_chapter_spoken_cues_match_cast_and_exclude_title_only_srt():
+    from app.core.nova.creative_studio.director_longform import chapter_spoken_cues, plan_chapters
+
+    chapters = plan_chapters(title="The Lantern Cartographers", total_seconds=8, chapter_count=2)
+    characters = [
+        {"name": "Wren Solace", "color": (200, 148, 84)},
+        {"name": "Bram Kite", "color": (96, 132, 176)},
+        {"name": "Nim Harbor", "color": (168, 96, 140)},
+    ]
+    dialogue, timed = chapter_spoken_cues(chapters[0], 4.0, characters)
+    assert dialogue[0].startswith("Wren Solace:")
+    assert dialogue[1].startswith("Bram Kite:")
+    texts = [row[2] for row in timed]
+    assert any("Wren Solace:" in text and "traces the lantern map" in text for text in texts)
+    assert any("Bram Kite:" in text and "counts the next harbor mark" in text for text in texts)
+    assert all("The Lantern Cartographers — Chapter" not in text for text in texts)
+    assert timed[0][0] == 0.0
+    assert timed[-1][1] == 4.0
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_longform_chapter_srt_matches_spoken_dialogue(tmp_path):
+    characters = [
+        {"name": "Wren Solace", "color": (200, 148, 84)},
+        {"name": "Bram Kite", "color": (96, 132, 176)},
+        {"name": "Nim Harbor", "color": (168, 96, 140)},
+    ]
+    result = render_or_resume_longform(
+        tmp_path / "longform-srt",
+        title="The Lantern Cartographers",
+        total_seconds=8,
+        chapter_count=2,
+        characters=characters,
+        resume=False,
+    )
+    assert result["ok"] is True
+    chapter = Path(result["manifest"]["chapters"][0]["path"])
+    srt = chapter.with_suffix(".srt")
+    text = srt.read_text(encoding="utf-8")
+    assert "Wren Solace:" in text
+    assert "Bram Kite:" in text
+    assert "traces the lantern map" in text
+    assert "The Lantern Cartographers — Chapter 1" not in text.split("\n\n")[0].split("\n", 2)[-1]
+
+
 @pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
 def test_longform_rebuilds_when_title_changes(tmp_path):
     work = tmp_path / "longform-title"
