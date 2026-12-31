@@ -406,6 +406,11 @@ def _clip_imported_kwargs(session: dict[str, Any]) -> dict[str, Any]:
     rig = bundle.get("character_rig")
     if rig is not None:
         kwargs["character_rig"] = rig
+    timing = bundle.get("word_timing")
+    if timing is not None:
+        from app.core.nova.creative_studio.director_library import parse_word_timing
+
+        kwargs["word_timing"] = parse_word_timing(timing)
     if score is not None:
         kwargs["imported_audio"] = score
     elif skip_speech and voice is not None:

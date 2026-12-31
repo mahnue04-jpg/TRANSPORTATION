@@ -367,3 +367,73 @@ Do not treat this as cinematic acceptance. Play the files at the paths above (or
 - Offline espeak-ng is not singing and not phoneme-accurate lip sync.
 - Live AI stays **BLOCKED**. Options without spending: keep blocked; or a later owner-approved included-capability pass if one is verified in-tree. Do not buy generators.
 - Next action: independent verification of this integrity fix and review evidence. Do not merge, deploy, or open family productions.
+
+## 15. Follow-up 2026-12-31 — production-quality implementation pass (not another smoke report)
+
+Parent `71ead7c1f25b052a2e04dee3fc045ed5b9983b85`. Review branch `amicor/creative-studio-v2-camera-safety-review`. `[skip ci]`. No merge, deploy, Autofix, paid APIs, metered CI, 1800s rerender, or Magical Forest / Kids Letters access.
+
+This pass implements controls on the existing local encode/editor path. It is **not** professional cinema. TTS, RMS mouth motion, templates, and a valid MP4 are **not** owner cinematic acceptance.
+
+### 15.1 What genuinely improved
+
+1. **Character performance.** Grounded walk plants one foot at cycle extrema. Idle no longer slides both heels. Talk/listen/react/gesture change arms, gaze, blink, and mouth. Close/reaction shots show a subset instead of six identical looping puppets.
+2. **Story and dialogue.** Scene/shot plans carry goal/conflict/discovery/resolution, shot kind, environment, mix cue, and speaker. Spoken captions, SRT, and local speech share one timeline with silent reaction pauses. Chapter 2+ dialogue now varies; chapter 1 keeps the existing Wren/Bram lantern-map beats.
+3. **Music / singing honesty.** Ducking already existed. Owner vocal stems remain the `narration` import. New `word_timing` JSON import drives viseme windows when provided. Live singing, live alignment, and true lip sync stay **BLOCKED**. espeak voices are TTS variants (`en-us+f3`, `en-gb`, `en-gb-scotland`, `en-029`, `en-gb-x-rp`), not singing.
+4. **Cinematic presentation.** Per-shot environments (harbor day/dusk, dock night, fog, workshop, shore), eased camera, wide/medium/close/reaction composition, and soundtrack/dialogue mix cues travel with the encode.
+5. **In-app Director.** Guided workflow captures intent, builds an editable shot/scene/cue plan, validates missing rights/assets, revises by scene, and labels live AI **BLOCKED**. Deterministic templates are not live AI. Shot list is visible in the Director panel.
+
+### 15.2 Private 75s six-cast sequence (new encode only)
+
+Local ffmpeg + espeak-ng. `$0`. Fictional Harbor Tide Lesson cast. Not the old 90s B01 file and not the 1800s join.
+
+| Item | Value |
+|---|---|
+| Path | `/tmp/amicor-director-v2-quality-2026-12-31/Q01-harbor-tide-six.mp4` |
+| Duration | **75.000s** (600 frames @ 8 fps, 960×540 h264 + aac 48 kHz) |
+| Size | 4,140,033 bytes |
+| sha256 | `8c9f506e53f4836e97545f7241ad49b50d1c34d59fd7997b03d0cb129be19c49` |
+| Render | `illustrated_puppet_keyframes` |
+| Audio | `ducked_score_plus_speech` / `synthetic_narration` |
+| Mouth | `rms_energy` (not phonemes) |
+| lip_sync / phoneme_accurate / true_lip_sync | **false** |
+| singing | **BLOCKED** |
+| SRT | `/tmp/amicor-director-v2-quality-2026-12-31/Q01-harbor-tide-six.srt` — 10 spoken lines + 9 silent reaction holds |
+| Timeline JSON | `/tmp/amicor-director-v2-quality-2026-12-31/Q01-harbor-tide-six.json` |
+| Frames | `/opt/cursor/artifacts/director-v2-quality-pass/` |
+
+Shot / cue clock (spoken windows; 0.7s silent holds between lines):
+
+| Shot | t | Kind | Env | Beat | Speaker / line |
+|---|---|---|---|---|---|
+| 1 | 0.0–6.8 | wide | harbor_day | goal | Mira Quill: Tonight we keep the channel marks in order. |
+| 2 | 7.5–14.3 | medium | harbor_dusk | conflict | Theo Reed: I see the first buoy, but the fog is moving. |
+| 3 | 15.0–21.8 | close | dock_night | discovery | Mira Quill: Hold. Count with me before we step closer. |
+| 4 | 22.5–29.3 | wide | channel_fog | resolution | Nia Lamp: Three sits by the quiet dock — I did not expect that gap. |
+| 5 | 30.0–36.8 | medium | workshop | goal | Calder Finch: Then we are not looping the same sentence. We are checking the path. |
+| 6 | 37.5–44.3 | medium | shore | conflict | Remy Cole: I have the last red mark. Say when the lesson is done. |
+| 7 | 45.0–51.8 | close | harbor_day | discovery | Lina Reed: Six, and we stop. No extra verse. |
+| 8 | 52.5–59.3 | medium | harbor_dusk | resolution | Theo Reed: The fog thins. The workshop lamp is still lit. |
+| 9 | 60.0–66.8 | medium | dock_night | goal | Nia Lamp: Shore birds wait. We do not add another chorus. |
+| 10 | 67.5–75.0 | wide | channel_fog | conflict | Mira Quill: Goal, conflict, discovery, resolution. The path is closed. |
+
+Sampled frames (automatic, unique=6, not black): `q01-t1p5-wide-goal.png`, `q01-t12-medium-conflict.png`, `q01-t28-wide-resolution.png`, `q01-t45-close-discovery.png`, `q01-t62-medium-goal.png`, `q01-t73-wide-conflict.png`.
+
+**Functional:** decode 75.000s, 10 shot kinds/environments, six named speakers, ducked original score, SRT matches spoken timeline. **Artistic / audible quality:** **NOT_RUN** (no human watch or listen). Geometric puppets, espeak, 8 fps. Do not treat as production cinema.
+
+### 15.3 Targeted tests (no seven-suite rerun)
+
+`test_nova_director_performance.py` (8) plus motion, safe staging, rehearsal, UI, shorten-scene intent, chapter-1 cue contract, HTTP disabled status: **46 passed**.
+
+### 15.4 BLOCKED / remaining quality gap
+
+| Capability | Status |
+|---|---|
+| Live AI planning / NL director intelligence | **BLOCKED** — no verified $0 included model |
+| Singing / vocal performance | **BLOCKED** — no authorized zero-cost singer |
+| True lip sync / live phoneme aligner | **BLOCKED** — owner `word_timing` JSON only |
+| Human A/V + owner cinematic acceptance | **NOT_RUN** |
+| 1800s join | not rerendered; still a technical assembly |
+| Prop vs body overlap on close shots | remaining (lantern/buoy can cover a puppet) |
+| 8 fps geometric puppets | still not photoreal motion |
+
+Next remaining gap after this pass: human playback of `Q01-harbor-tide-six.mp4` plus a later pass on prop/framing collisions and true performance if an owner-authorized $0 vocal/aligner ever exists. Do not merge, deploy, spend, or open family productions.

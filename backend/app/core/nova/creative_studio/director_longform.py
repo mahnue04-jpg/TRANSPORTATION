@@ -79,17 +79,11 @@ def chapter_spoken_cues(
     characters: list[dict[str, Any]] | None,
 ) -> tuple[list[str], list[tuple[float, float, str]]]:
     """SRT, burned captions, and local speech share the same attributed lines."""
+    from app.core.nova.creative_studio.director_performance import chapter_story_lines
+
     cast = list(characters or [{"name": "Wren Solace", "color": (200, 148, 84)}])
-    names = [str(row.get("name") or "").strip() for row in cast if str(row.get("name") or "").strip()]
-    first = names[0] if names else "Wren Solace"
-    second = names[1] if len(names) > 1 else first
-    first_given = first.split()[0]
-    second_given = second.split()[0]
     dialogue = attributed_dialogue(
-        [
-            f"{first}: {spec['heading']}. {first_given} traces the lantern map.",
-            f"{second}: {second_given} counts the next harbor mark aloud.",
-        ],
+        chapter_story_lines(int(spec.get("index") or 1), cast, heading=str(spec.get("heading") or "")),
         cast,
     )
     timed = timed_speech_cues([], dialogue, seconds, characters=cast)

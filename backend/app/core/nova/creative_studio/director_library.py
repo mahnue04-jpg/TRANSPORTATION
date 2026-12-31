@@ -40,6 +40,7 @@ LIBRARY_ROLES = (
     "sfx",
     "narration",
     "character_rig",
+    "word_timing",
 )
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
@@ -57,6 +58,7 @@ ROLE_SPEC: dict[str, dict[str, Any]] = {
     "sfx": {"suffixes": AUDIO_SUFFIXES, "max_bytes": 12 * 1024 * 1024, "kind": "audio"},
     "narration": {"suffixes": AUDIO_SUFFIXES, "max_bytes": 12 * 1024 * 1024, "kind": "audio"},
     "character_rig": {"suffixes": RIG_SUFFIXES, "max_bytes": 1024 * 1024, "kind": "json"},
+    "word_timing": {"suffixes": RIG_SUFFIXES, "max_bytes": 1024 * 1024, "kind": "json"},
 }
 
 # Any one of these roles satisfies an imported-quality preview for the category.
@@ -219,8 +221,11 @@ def ingest_bytes(
         operation="director_library_ingest",
     )
     parsed_rig = None
+    parsed_timing = None
     if spec["kind"] == "image":
         _verify_image(data)
+    elif spec["kind"] == "json" and chosen == "word_timing":
+        parsed_timing = parse_word_timing(data)
     elif spec["kind"] == "json":
         parsed_rig = parse_character_rig(data)
     asset_id = new_id("clib")
@@ -245,6 +250,12 @@ def ingest_bytes(
     }
     if parsed_rig is not None:
         row["rig"] = parsed_rig
+    if parsed_timing is not None:
+        row["word_timing"] = parsed_timing
+        row["phoneme_accurate"] = True
+        row["lip_sync"] = False
+        row["singing"] = False
+        row["alignment_source"] = "owner_provided"
     existing = [item for item in library_rows(session) if str(item.get("role") or "") != chosen]
     existing.append(row)
     session["library"] = existing
@@ -445,6 +456,52 @@ def parse_character_rig(data: bytes | dict[str, Any] | Path) -> dict[str, Any]:
         "lip_sync": False,
         "mouth_cues": "timed_scene_windows",
     }
+
+
+def parse_word_timing(data: bytes | dict[str, Any] | Path) -> list[dict[str, Any]]:
+    """Owner-provided word/viseme windows. Not a live aligner and not singing."""
+    payload: Any
+    if isinstance(data, Path):
+        try:
+            payload = json.loads(data.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            _director_error("INVALID_WORD_TIMING", "Word timing JSON could not be read.")
+    elif isinstance(data, (bytes, bytearray)):
+        try:
+            payload = json.loads(bytes(data).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            _director_error("INVALID_WORD_TIMING", "Word timing JSON could not be read.")
+    elif isinstance(data, dict):
+        payload = data
+    elif isinstance(data, list):
+        payload = {"words": data}
+    else:
+        _director_error("INVALID_WORD_TIMING", "Word timing JSON could not be read.")
+    rows = payload.get("words") or payload.get("cues") or payload.get("visemes") if isinstance(payload, dict) else payload
+    if not isinstance(rows, list) or not rows:
+        _director_error("INVALID_WORD_TIMING", "Word timing needs a words, cues, or visemes list with start/end times.")
+    parsed: list[dict[str, Any]] = []
+    for item in rows[:400]:
+        if not isinstance(item, dict):
+            continue
+        try:
+            start = float(item.get("start") if item.get("start") is not None else item.get("t") or 0.0)
+            end = float(item.get("end") if item.get("end") is not None else start + 0.12)
+        except (TypeError, ValueError):
+            continue
+        if end <= start:
+            continue
+        parsed.append(
+            {
+                "start": round(start, 3),
+                "end": round(end, 3),
+                "word": str(item.get("word") or item.get("text") or "")[:40],
+                "viseme": str(item.get("viseme") or item.get("shape") or "wide")[:12],
+            }
+        )
+    if not parsed:
+        _director_error("INVALID_WORD_TIMING", "Word timing rows need numeric start/end windows.")
+    return parsed
 
 
 def draw_imported_frame(

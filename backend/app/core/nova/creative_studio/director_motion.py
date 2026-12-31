@@ -31,6 +31,16 @@ from app.core.nova.creative_studio.director_media import (
     sha256_file,
     write_score_wav,
 )
+from app.core.nova.creative_studio.director_performance import (
+    ENVIRONMENTS,
+    build_shot_plan,
+    ease_in_out,
+    grounded_walk,
+    insert_reaction_pauses,
+    mouth_from_word_timing,
+    shot_at,
+    voice_for_index,
+)
 from app.core.nova.creative_studio.director_protect import assert_fixture_is_original
 
 MOTION_VISIBLE_CAST = 6
@@ -535,8 +545,8 @@ def _blend(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[
     )
 
 
-def speak_dialogue(lines: list[str], dest: Path, *, seconds: float) -> dict[str, Any]:
-    """Local espeak-ng dialogue bed. Silence is never labeled as narration."""
+def speak_dialogue(lines: list[str], dest: Path, *, seconds: float, voice: str | None = None) -> dict[str, Any]:
+    """Local espeak-ng dialogue bed. Silence is never labeled as narration or singing."""
     assert_fixture_is_original(*lines)
     binary = shutil.which("espeak-ng") or shutil.which("espeak")
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -550,13 +560,22 @@ def speak_dialogue(lines: list[str], dest: Path, *, seconds: float) -> dict[str,
             "reason": "espeak-ng unavailable or empty dialogue",
             "paid_provider_charges": False,
         }
+    chosen = str(voice or "en-us").strip() or "en-us"
     run = subprocess.run(
-        [binary, "-w", str(dest), "-s", "145", "-v", "en-us", text],
+        [binary, "-w", str(dest), "-s", "145", "-v", chosen, text],
         check=False,
         capture_output=True,
         text=True,
         timeout=max(30, int(seconds) + 20),
     )
+    if (run.returncode != 0 or not dest.is_file() or dest.stat().st_size < 44) and chosen != "en-us":
+        run = subprocess.run(
+            [binary, "-w", str(dest), "-s", "145", "-v", "en-us", text],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=max(30, int(seconds) + 20),
+        )
     if run.returncode != 0 or not dest.is_file() or dest.stat().st_size < 44:
         return {
             "ok": False,
@@ -584,11 +603,13 @@ def speak_timed_cues(
     *,
     seconds: float,
     rate: int = 24000,
+    characters: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Place original fictional voice cues on the scene/shot clock.
 
     Out-of-order cues are sorted by start. Gaps stay silent on purpose so the
-    musical bed can continue. Not phoneme lip sync.
+    musical bed can continue. Distinct espeak voices are TTS variants, not singing.
+    Not phoneme lip sync.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     binary = shutil.which("espeak-ng") or shutil.which("espeak")
@@ -621,7 +642,13 @@ def speak_timed_cues(
             continue
         assert_fixture_is_original(text)
         clip = dest.parent / f"{dest.stem}-cue-{len(placed):02d}.wav"
-        spoken = speak_dialogue([text], clip, seconds=max(0.4, end - start))
+        speaker_i = speaker_index_for_caption(text, list(characters or []))
+        spoken = speak_dialogue(
+            [text],
+            clip,
+            seconds=max(0.4, end - start),
+            voice=voice_for_index(speaker_i if speaker_i is not None else index),
+        )
         if not spoken.get("ok") or not spoken.get("path"):
             placed.append({"start": start, "end": end, "text": text, "ok": False})
             continue
@@ -725,6 +752,32 @@ def _draw_lamp(
     draw.rectangle((lx - 8, bowl_top - 6, lx + 8, bowl_top + 4), fill=dark)
 
 
+def _draw_prop(
+    draw: ImageDraw.ImageDraw,
+    *,
+    kind: str,
+    width: int,
+    ground_y: int,
+    t: float,
+    pan: int,
+    cam_y: int,
+) -> None:
+    if kind == "lamp":
+        _draw_lamp(draw, width=width, ground_y=ground_y, t=t, pan=pan, cam_y=cam_y)
+        return
+    px = int(width * 0.16) + pan
+    py = ground_y + cam_y
+    if kind == "buoy":
+        draw.ellipse((px - 14, py - 46, px + 14, py - 10), fill=(188, 72, 64))
+        draw.rectangle((px - 4, py - 10, px + 4, py + 8), fill=(220, 216, 200))
+        return
+    if kind == "crate":
+        draw.rectangle((px - 22, py - 28, px + 22, py + 6), fill=(120, 84, 48))
+        draw.line((px - 22, py - 12, px + 22, py - 12), fill=(88, 60, 32), width=2)
+        return
+    draw.polygon([(px, py - 70), (px + 28, py), (px - 28, py)], fill=(36, 72, 48))
+
+
 def _draw_character(
     draw: ImageDraw.ImageDraw,
     *,
@@ -736,36 +789,51 @@ def _draw_character(
     mouth: float,
     facing: int,
     interacting: bool,
+    action: str = "idle",
+    expression: str = "neutral",
+    gaze: int = 0,
 ) -> None:
-    walk = math.sin(t * 8.0)
-    bob = int(4 * math.sin(t * 8.0))
-    lean = int(6 * facing * math.sin(t * 1.3))
+    chosen = str(action or "idle")
+    gait = grounded_walk(t) if chosen == "walk" else None
+    bob = int(gait["bob"]) if gait else (2 if chosen == "talk" else 0)
+    if chosen == "react":
+        bob -= 2
+    lean = int(5 * facing) if chosen in {"gesture", "talk"} else (int(-4 * facing) if chosen == "react" else 0)
+    if chosen == "walk" and gait:
+        lean += int(3 * gait["arm"])
     body_top = cy - int(scale * 1.55) + bob
     body_bot = cy + int(scale * 0.15) + bob
     x0 = cx - scale + lean
     x1 = cx + scale + lean
     draw.ellipse((x0, body_top, x1, body_bot), fill=color)
     head_r = int(scale * 0.58)
-    hx = cx + lean
+    hx = cx + lean + int(gaze)
     hy = body_top - int(head_r * 0.15)
     draw.ellipse((hx - head_r, hy - head_r, hx + head_r, hy + head_r), fill=color)
     eye_y = hy - int(head_r * 0.15)
-    blink = 1 if (t * 1.7) % 4.2 > 0.16 else 0.15
+    blink_period = 3.6 if expression == "alert" else 4.4
+    blink = 1 if (t * 1.7 + (0.9 if chosen == "listen" else 0)) % blink_period > 0.14 else 0.12
+    brow = -2 if expression == "concern" else (2 if expression == "bright" else 0)
     for side in (-1, 1):
-        ex = hx + int(side * head_r * 0.32)
+        ex = hx + int(side * head_r * 0.32) + int(gaze * 0.3)
         er = max(2, int(head_r * 0.16))
         draw.ellipse((ex - er, eye_y - int(er * blink), ex + er, eye_y + int(er * blink)), fill=(250, 248, 242))
-        draw.ellipse((ex - 2, eye_y - 2, ex + 2, eye_y + 2), fill=(20, 18, 16))
+        draw.ellipse((ex - 2, eye_y - 2 + brow, ex + 2, eye_y + 2 + brow), fill=(20, 18, 16))
     mouth_h = max(2, int(head_r * 0.22 * (0.25 + mouth)))
+    if chosen == "listen":
+        mouth_h = max(2, int(mouth_h * 0.45))
     my = hy + int(head_r * 0.28)
     draw.ellipse((hx - int(head_r * 0.28), my, hx + int(head_r * 0.28), my + mouth_h), fill=(40, 24, 28))
     arm_y = cy - int(scale * 0.7) + bob
-    reach = int(scale * (0.95 if interacting else 0.7))
-    draw.line((cx + lean, arm_y, cx + lean + facing * reach, arm_y + int(18 * walk)), fill=color, width=max(4, scale // 5))
-    draw.line((cx + lean, arm_y, cx + lean - facing * int(scale * 0.55), arm_y + int(12 * -walk)), fill=color, width=max(4, scale // 5))
+    gesture = 1.05 if chosen in {"gesture", "talk"} or interacting else (0.55 if chosen == "listen" else 0.7)
+    arm_wave = gait["arm"] if gait else (0.35 * math.sin(t * 5.2) if chosen in {"gesture", "talk"} else 0.0)
+    draw.line((cx + lean, arm_y, cx + lean + facing * int(scale * gesture), arm_y + int(16 * arm_wave)), fill=color, width=max(4, scale // 5))
+    draw.line((cx + lean, arm_y, cx + lean - facing * int(scale * 0.55), arm_y + int(10 * -arm_wave)), fill=color, width=max(4, scale // 5))
     foot_y = body_bot + int(scale * 0.35)
-    draw.line((cx + lean - int(scale * 0.25), body_bot, cx + lean - int(scale * 0.4) + int(10 * walk), foot_y), fill=color, width=max(5, scale // 4))
-    draw.line((cx + lean + int(scale * 0.25), body_bot, cx + lean + int(scale * 0.4) - int(10 * walk), foot_y), fill=color, width=max(5, scale // 4))
+    left_dx = int(gait["left_dx"]) if gait else 0
+    right_dx = int(gait["right_dx"]) if gait else 0
+    draw.line((cx + lean - int(scale * 0.25), body_bot, cx + lean - int(scale * 0.4) + left_dx, foot_y), fill=color, width=max(5, scale // 4))
+    draw.line((cx + lean + int(scale * 0.25), body_bot, cx + lean + int(scale * 0.4) + right_dx, foot_y), fill=color, width=max(5, scale // 4))
 
 
 def draw_motion_frame(
@@ -783,18 +851,46 @@ def draw_motion_frame(
     fade: float,
     mouth: float,
     cta: str = "",
+    shot: dict[str, Any] | None = None,
 ) -> Image.Image:
-    sky_a, sky_b = palette
-    drift = 0.5 + 0.5 * math.sin((t / max(duration, 0.1)) * math.pi + shot_index)
+    env_name = str((shot or {}).get("environment") or "")
+    env = ENVIRONMENTS.get(env_name) or {}
+    sky_a, sky_b = env.get("sky") or palette
+    kind = str((shot or {}).get("kind") or "medium")
+    beat = str((shot or {}).get("story_beat") or "")
+    start = float((shot or {}).get("start") or 0.0)
+    end = float((shot or {}).get("end") or duration)
+    local = max(0.0, float(t) - start)
+    progress = ease_in_out(local / max(0.2, end - start))
+    drift = 0.35 + 0.45 * progress
     image = Image.new("RGB", (width, height), _blend(sky_a, sky_b, drift))
     draw = ImageDraw.Draw(image)
-    pan = int(22 * math.sin(t * 0.45 + shot_index))
-    cam_y = int(10 * math.sin(t * 0.31 + shot_index * 0.7))
+    speaker_i = (shot or {}).get("speaker_index")
+    if speaker_i is None:
+        speaker_i = speaker_index_for_caption(caption, list(characters or []))
+    target_bias = 0
+    if kind in {"close", "medium"} and speaker_i is not None:
+        target_bias = int((float(speaker_i) - 2.5) * 10)
+    pan = int(16 * (progress - 0.5) + target_bias * 0.35) if kind != "reaction" else int(6 * (progress - 0.5))
+    cam_y = int(-6 * progress) if kind == "close" else int(4 * (progress - 0.5))
     cast, extras = visible_cast(characters)
     n = max(1, len(cast))
-    interacting = n >= 2 and (shot_index % 2 == 1)
-    caption_speaker = speaker_index_for_caption(caption, cast)
-    relative = [_number_height(character.get("relative_height"), 1.0) for character in cast]
+    caption_speaker = speaker_index_for_caption(caption, cast) if speaker_i is None else speaker_i
+    draw_cast = list(cast)
+    draw_indices = list(range(n))
+    if kind == "close" and caption_speaker is not None:
+        neighbor = (shot or {}).get("listener_index")
+        draw_indices = [caption_speaker] + ([int(neighbor)] if neighbor is not None and neighbor != caption_speaker else [])
+        draw_cast = [cast[i] for i in draw_indices if 0 <= i < n]
+    elif kind == "reaction":
+        listener = (shot or {}).get("listener_index")
+        if listener is None and caption_speaker is not None and n > 1:
+            listener = (int(caption_speaker) + 1) % n
+        if listener is not None and 0 <= int(listener) < n:
+            draw_indices = [int(listener)]
+            draw_cast = [cast[int(listener)]]
+    relative = [_number_height(character.get("relative_height"), 1.0) for character in draw_cast]
+    shown = max(1, len(draw_cast))
     margin = max(14, width // 36)
     usable = max(40, width - margin * 2 - 4)
     title_font = _font(max(15, min(28, height // 22)))
@@ -807,9 +903,10 @@ def draw_motion_frame(
     cap_rows = 2 if height >= 320 else 1
     cta_rows = 2 if height >= 400 else 1
     title_lines = wrap_text_to_width(draw, title, title_font, usable, title_rows)
+    kind_label = f"{kind} · {beat}" if beat else kind
     shot_lines = wrap_text_to_width(
         draw,
-        f"Shot {shot_index + 1}/{shot_count} · original puppet keyframes",
+        f"Shot {shot_index + 1}/{shot_count} · {kind_label} · original puppet keyframes",
         shot_font,
         usable,
         shot_rows,
@@ -829,44 +926,65 @@ def draw_motion_frame(
     caption_bar = height - cap_top
     bar_h, caption_bar = clamp_overlay_bars(height, bar_h, caption_bar)
     cap_top = height - caption_bar
-    slots = safe_cast_slots(n, width=width, height=height, title_bar=bar_h, caption_bar=caption_bar, relative_heights=relative)
-    sun_x = int(width * (0.15 + 0.7 * (t / max(duration, 0.1)))) + pan
-    sun_y = int(height * 0.18) + cam_y
-    sun_r = max(18, min(width, height) // 14)
+    slots = safe_cast_slots(shown, width=width, height=height, title_bar=bar_h, caption_bar=caption_bar, relative_heights=relative)
+    sun_x = int(width * (0.18 + 0.55 * progress)) + pan
+    sun_y = int(height * (0.16 if kind != "close" else 0.12)) + cam_y
+    sun_r = max(16, min(width, height) // (12 if kind == "wide" else 16))
     draw.ellipse((sun_x - sun_r, sun_y - sun_r, sun_x + sun_r, sun_y + sun_r), fill=(244, 213, 141))
-    ground_y = int(height * 0.72) + cam_y
-    draw.rectangle((0, ground_y, width, height), fill=_blend(sky_a, (42, 38, 34), 0.55))
-    for i in range(5):
-        bx = int((i * width / 5 + pan * 0.4 + shot_index * 40) % (width + 80)) - 40
+    ground_y = int(height * (0.78 if kind == "close" else 0.72)) + cam_y
+    ground = env.get("ground") or _blend(sky_a, (42, 38, 34), 0.55)
+    draw.rectangle((0, ground_y, width, height), fill=ground)
+    tree_count = 3 if kind == "close" else 5
+    for i in range(tree_count):
+        bx = int((i * width / max(1, tree_count) + pan * 0.25 + shot_index * 28) % (width + 80)) - 40
         draw.polygon(
             [(bx, ground_y), (bx + 36, ground_y - 70 - (i % 3) * 12), (bx + 72, ground_y)],
             fill=_blend(sky_b, (30, 48, 40), 0.4),
         )
-    for index, character in enumerate(cast):
+    for local_i, character in enumerate(draw_cast):
         color = _rgb(character.get("color"), (80, 120, 160))
-        slot = slots[index]
-        sway = int(3 * math.sin(t * 0.7 + index))
+        slot = slots[local_i]
+        source_index = draw_indices[local_i] if local_i < len(draw_indices) else local_i
         # Keep bodies in their lanes. Background may pan; overlapping travel is refused.
-        cx = int(slot["cx"]) + sway
+        cx = int(slot["cx"])
         cy = int(slot["cy"])
         scale = int(slot["scale"])
-        facing = 1 if sway >= 0 else -1
-        speaking = caption_speaker == index if caption_speaker is not None else index == shot_index % n
+        if kind == "close":
+            scale = int(scale * 1.22)
+        facing = 1 if (caption_speaker is not None and source_index < caption_speaker) else -1
+        speaking = caption_speaker == source_index if caption_speaker is not None else source_index == shot_index % n
+        action = "talk" if speaking else str((shot or {}).get("action") or "idle")
+        if not speaking and kind == "reaction":
+            action = "react"
+        elif not speaking and kind == "wide":
+            action = "walk"
+        elif not speaking and speaking is False:
+            action = "listen" if caption_speaker is not None else action
+        gaze = 0
+        if caption_speaker is not None and source_index != caption_speaker:
+            gaze = 4 if source_index < caption_speaker else -4
+        expression = "bright" if speaking else ("concern" if action == "react" else "alert" if action == "listen" else "neutral")
         _draw_character(
             draw,
             cx=cx,
             cy=cy,
             scale=scale,
             color=color,
-            t=t + index * 0.37,
-            mouth=mouth if speaking else mouth * 0.18,
+            t=t + source_index * 0.19,
+            mouth=mouth if speaking else mouth * 0.12,
             facing=facing,
-            interacting=interacting and speaking,
+            interacting=speaking and shown >= 2,
+            action=action,
+            expression=expression,
+            gaze=gaze,
         )
-        name = str(character.get("name") or f"Cast {index + 1}")[:16]
+        name = str(character.get("name") or f"Cast {source_index + 1}")[:16]
         name_y = min(height - caption_bar - 14, cy + int(scale * 0.52))
         draw.text((max(8, cx - scale), name_y), name, fill=(250, 248, 242), font=_font(max(11, height // 34)))
-    if re.search(r"\blamp\b", title, flags=re.IGNORECASE):
+    prop = str(env.get("prop") or "")
+    if prop:
+        _draw_prop(draw, kind=prop, width=width, ground_y=ground_y, t=t, pan=pan, cam_y=cam_y)
+    elif re.search(r"\blamp\b", title, flags=re.IGNORECASE):
         _draw_lamp(draw, width=width, ground_y=ground_y, t=t, pan=pan, cam_y=cam_y)
     draw.rectangle((0, 0, width, bar_h), fill=(16, 14, 12))
     y = 8
@@ -924,6 +1042,8 @@ def encode_motion_video(
     cta: str = "",
     fps: int | None = None,
     replace: bool = False,
+    shot_plan: list[dict[str, Any]] | None = None,
+    word_timing: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     assert_fixture_is_original(title, cta, *(row[2] for row in captions))
     if output.exists():
@@ -937,7 +1057,8 @@ def encode_motion_video(
     width = max(320, int(width) - int(width) % 2)
     height = max(240, int(height) - int(height) % 2)
     rate = int(fps or motion_fps(duration_seconds=duration))
-    shots = _shot_count(duration)
+    plan = list(shot_plan) if shot_plan else build_shot_plan(duration=duration, captions=captions, characters=characters, title=title)
+    shots = max(1, len(plan) or _shot_count(duration))
     shot_len = duration / shots
     output.parent.mkdir(parents=True, exist_ok=True)
     ffmpeg = _ffmpeg()
@@ -987,28 +1108,32 @@ def encode_motion_video(
     frames = max(1, int(round(duration * rate)))
     log_path = output.with_suffix(".ffmpeg.log")
     fallback = captions[0][2] if captions else title
+    rms_series = _rms_mouth_series(audio_path, fps=rate, frame_count=frames)
+    used_word_timing = False
     with log_path.open("wb") as log_handle:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log_handle)
         assert proc.stdin is not None
         try:
             for index in range(frames):
                 t = index / rate
-                shot_index = min(shots - 1, int(t / shot_len)) if shot_len > 0 else 0
-                local = t - shot_index * shot_len
+                current = shot_at(plan, t) or {}
+                shot_index = max(0, int(current.get("index") or 1) - 1)
+                span = max(0.2, float(current.get("end") or duration) - float(current.get("start") or 0.0))
+                local = t - float(current.get("start") or 0.0)
                 fade = 1.0
-                edge = min(0.35, shot_len * 0.18)
+                edge = min(0.28, span * 0.16)
                 if local < edge:
                     fade = local / edge
-                elif local > shot_len - edge:
-                    fade = max(0.0, (shot_len - local) / edge)
+                elif local > span - edge:
+                    fade = max(0.0, (span - local) / edge)
                 # Never deliver a full-black frame at shot or chapter opens.
-                fade = max(0.55, min(1.0, fade))
-                speaking = False
-                for start, end, _text in captions:
-                    if start <= t < end:
-                        speaking = True
-                        break
-                mouth = (0.35 + 0.65 * abs(math.sin(t * 17.0))) if speaking else 0.08 + 0.08 * abs(math.sin(t * 3.0))
+                fade = max(0.58, min(1.0, fade))
+                speaking = bool(str(current.get("caption") or _caption_at(captions, t, "")).strip())
+                fallback_mouth = rms_series[index] if rms_series and index < len(rms_series) else (
+                    (0.35 + 0.65 * abs(math.sin(t * 17.0))) if speaking else 0.08 + 0.08 * abs(math.sin(t * 3.0))
+                )
+                mouth, timed_mouth = mouth_from_word_timing(t, word_timing, fallback_mouth)
+                used_word_timing = used_word_timing or timed_mouth
                 frame = draw_motion_frame(
                     width=width,
                     height=height,
@@ -1023,6 +1148,7 @@ def encode_motion_video(
                     fade=fade,
                     mouth=mouth,
                     cta=cta,
+                    shot=current,
                 )
                 try:
                     proc.stdin.write(frame.tobytes())
@@ -1056,11 +1182,16 @@ def encode_motion_video(
             "render_mode": "illustrated_puppet_keyframes",
             "genuine_photoreal_motion": False,
             "lip_sync": False,
-            "phoneme_accurate": False,
-            "mouth_cues": "timed_caption_windows_and_oscillation",
+            "phoneme_accurate": bool(used_word_timing),
+            "mouth_cues": "owner_word_timing" if used_word_timing else (
+                "rms_energy" if rms_series else "timed_caption_windows_and_oscillation"
+            ),
             "illustrated_original": True,
             "paid_provider_charges": False,
             "shot_count": shots,
+            "shot_plan": plan,
+            "singing": "BLOCKED",
+            "true_lip_sync": False,
             "fps": rate,
         }
     )
@@ -1460,6 +1591,8 @@ def assemble_talking_clip(
     character_rig: Path | None = None,
     skip_speech: bool = False,
     quality_class: str = "draft_placeholder",
+    word_timing: list[dict[str, Any]] | None = None,
+    shot_plan: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     work.mkdir(parents=True, exist_ok=True)
     for character in characters or []:
@@ -1478,13 +1611,28 @@ def assemble_talking_clip(
         score = ensure_pcm_wav(imported_audio, work / "imported-score.wav")
     else:
         write_score_wav(score, seconds=seconds, mood=mood, genre=genre)
-    timed = timed_speech_cues(list(captions or []), list(dialogue or []), seconds, characters=characters)
+    timed = insert_reaction_pauses(
+        timed_speech_cues(list(captions or []), list(dialogue or []), seconds, characters=characters)
+    )
+    plan = list(shot_plan) if shot_plan else build_shot_plan(
+        duration=seconds,
+        captions=timed,
+        characters=characters,
+        title=title,
+    )
     speech = {"ok": False}
     if imported_narration is not None and imported_narration.is_file():
         narration = ensure_pcm_wav(imported_narration, work / "imported-narration.wav")
-        speech = {"ok": True, "path": str(narration), "narration": True, "engine": "imported_audio"}
+        speech = {
+            "ok": True,
+            "path": str(narration),
+            "narration": True,
+            "engine": "imported_audio",
+            "voice_kind": "imported_recorded",
+            "singing": False,
+        }
     elif not skip_speech:
-        speech = speak_timed_cues(timed, work / "speech.wav", seconds=seconds)
+        speech = speak_timed_cues(timed, work / "speech.wav", seconds=seconds, characters=characters)
     mixed = work / "mix.wav"
     padded = work / "program.wav"
     if speech.get("ok") and speech.get("path"):
@@ -1603,6 +1751,8 @@ def assemble_talking_clip(
         cta=cta,
         fps=fps,
         replace=True,
+        shot_plan=plan,
+        word_timing=word_timing,
     )
     encoded["narration"] = bool(speech.get("narration"))
     encoded["narration_engine"] = speech.get("engine")
@@ -1610,9 +1760,15 @@ def assemble_talking_clip(
     encoded["dialogue_lines"] = list(dialogue)
     encoded["quality_class"] = quality_class
     encoded["lip_sync"] = False
-    encoded["phoneme_accurate"] = False
+    encoded["phoneme_accurate"] = bool(word_timing)
+    encoded["true_lip_sync"] = False
+    encoded["singing"] = "BLOCKED"
     encoded["caption_source"] = "timed_speech_cues"
+    encoded["shot_plan"] = plan
     encoded["missing_capability"] = None if speech.get("ok") or skip_speech else (speech.get("missing_capability") or speech.get("reason") or "local_tts_unavailable")
     encoded["speech_ok"] = bool(speech.get("ok"))
     encoded["voice_kind"] = voice_kind_label(speech)
+    if word_timing:
+        encoded["mouth_cues"] = "owner_word_timing"
+        encoded["voice_kind"] = (encoded.get("voice_kind") or "imported_recorded") + "; visemes from owner word timing, not live alignment"
     return encoded
