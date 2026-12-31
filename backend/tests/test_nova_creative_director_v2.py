@@ -59,14 +59,20 @@ def test_disabled_director_does_not_create_sessions(monkeypatch):
 def test_protected_project_guard_matches_title_and_cast():
     assert is_protected_project(title="Magical Forest Adventure")
     assert is_protected_project(title="Magical Forest Adventure — owner acceptance")
+    assert is_protected_project(title="AMICOR Kids Letters Come Alive")
+    assert is_protected_project(title="Kids Letters Come Alive")
     assert is_protected_project(metadata={"protected_owner_project": True})
+    assert is_protected_project(metadata={"kids_letters_come_alive": True})
     assert is_protected_project(extra_text="Mahyen and Issa walk through the forest")
     assert not is_protected_project(title="The Lantern Cartographers")
     assert not is_protected_project(title="Harbor Lamp Co")
+    assert not is_protected_project(title="Harbor Tide Lesson")
     hits = text_mentions_protected("Pip Quill and Tilda Map")
     assert hits == []
     with pytest.raises(ProtectedProjectError):
         assert_not_protected(title="Magical Forest Adventure", operation="test")
+    with pytest.raises(ProtectedProjectError):
+        assert_not_protected(title="Kids Letters Come Alive", operation="test")
 
 
 def test_director_refuses_protected_prompt():
@@ -74,6 +80,9 @@ def test_director_refuses_protected_prompt():
     with pytest.raises(DirectorError) as exc:
         director.create_session("owner-a", prompt="Finish Magical Forest Adventure with Mahyen")
     assert exc.value.http_status == 403
+    with pytest.raises(DirectorError) as kids:
+        director.create_session("owner-a", prompt="Open AMICOR Kids Letters Come Alive")
+    assert kids.value.http_status == 403
 
 
 def test_guided_session_plan_and_mode_switch_preserves_project():

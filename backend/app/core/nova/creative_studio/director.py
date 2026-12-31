@@ -27,6 +27,11 @@ from app.core.nova.creative_studio.director_protect import (
     assert_fixture_is_original,
     assert_not_protected,
 )
+from app.core.nova.creative_studio.director_rehearsal import (
+    RehearsalError,
+    create_rehearsal_copy,
+    rollback_rehearsal_copy,
+)
 from app.core.nova.creative_studio.flags import RELEASE_STOP_ACTIVE, director_v2_enabled
 from app.core.nova.creative_studio.generation import generate_content_pack
 from app.core.nova.creative_studio.models import new_id
@@ -148,6 +153,17 @@ DIRECTOR_CATEGORIES: dict[str, dict[str, Any]] = {
         "duration_seconds": 180,
         "existing_tools": ["movie-studio", "storyboard"],
     },
+    "educational_cartoon": {
+        "id": "educational_cartoon",
+        "label": "Educational cartoon",
+        "acceptance_id": "B01",
+        "studio_project_type": "animated_movie",
+        "studio_workspace": "movie",
+        "platform": "YouTube",
+        "aspect": "16:9",
+        "duration_seconds": 90,
+        "existing_tools": ["movie-studio", "talking-cartoon", "storyboard"],
+    },
     "business_production_package": {
         "id": "business_production_package",
         "label": "Business production package",
@@ -180,8 +196,27 @@ PLAN_DURATION_CAPS = {
     "original_soundtrack": 150,
     "social_media_video": 60,
     "childrens_story": 180,
+    "educational_cartoon": 90,
     "business_production_package": 60,
 }
+
+CATEGORY_ALIASES = {
+    "educational-cartoon": "educational_cartoon",
+    "educational_cartoon": "educational_cartoon",
+}
+
+
+def resolve_director_category(category: str | None) -> str | None:
+    """Map a caller category or alias onto a registered Director type."""
+    raw = str(category or "").strip()
+    if not raw:
+        return None
+    if raw in DIRECTOR_CATEGORIES:
+        return raw
+    alias = CATEGORY_ALIASES.get(raw)
+    if alias in DIRECTOR_CATEGORIES:
+        return alias
+    return None
 
 
 def plan_duration_cap(category: str) -> int:
@@ -278,6 +313,21 @@ ACTION_REGISTRY = {
         "requires_approval": False,
         "description": "Retry the last safe Director step.",
     },
+    "capture_intent": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Store creative intent on the editable plan. Live AI planning stays blocked.",
+    },
+    "rehearsal_copy": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Owner-only isolated JSON rehearsal copy of a fictional mock. Never copies family media.",
+    },
+    "rehearsal_rollback": {
+        "reversible": True,
+        "requires_approval": False,
+        "description": "Delete a rehearsal copy folder. Source session IDs and files stay.",
+    },
 }
 
 CUSTOMER_NEXT_ACTION = {
@@ -302,6 +352,9 @@ CUSTOMER_NEXT_ACTION = {
     "set_mode": "Stay in Guided, Automatic, or Professional. Permissions do not change.",
     "back": "Return to the previous stage. Accepted files are kept.",
     "retry": "Retry the last safe step.",
+    "capture_intent": "Describe the story you want. Live AI planning stays blocked.",
+    "rehearsal_copy": "Create an isolated fictional rehearsal copy. Family projects stay frozen.",
+    "rehearsal_rollback": "Remove a rehearsal copy. Originals stay.",
 }
 
 STAGE_NEXT_ACTION = {
@@ -455,6 +508,19 @@ def public_status() -> dict[str, Any]:
             "included ollama model with no billed tokens) must be present. Paid providers including FAL "
             "and OpenAI remain unused."
         ),
+        "singing": "BLOCKED",
+        "true_lip_sync": "BLOCKED",
+        "phoneme_alignment": "owner_word_timing_import_only",
+        "capabilities": {
+            "live_ai": "BLOCKED",
+            "singing": "BLOCKED",
+            "true_lip_sync": "BLOCKED",
+            "phoneme_alignment": "owner_word_timing_import_only",
+            "vocal_stem_import": True,
+            "word_timing_import": True,
+            "guided_workflow": True,
+            "deterministic_templates": True,
+        },
         "motion": "illustrated_puppet_keyframes",
         "release_stop_active": RELEASE_STOP_ACTIVE,
         "sales_enabled": False,
@@ -477,7 +543,7 @@ def public_status() -> dict[str, Any]:
 def _empty_plan(category_id: str, prompt: str) -> dict[str, Any]:
     spec = DIRECTOR_CATEGORIES[category_id]
     duration = spec["duration_seconds"]
-    scene_count = 6 if category_id in {"movie", "childrens_story", "music_video"} else (3 if duration else 1)
+    scene_count = 6 if category_id in {"movie", "childrens_story", "educational_cartoon", "music_video"} else (3 if duration else 1)
     scene_seconds = None
     if duration and scene_count:
         scene_seconds = round(float(duration) / scene_count, 3)
@@ -490,9 +556,11 @@ def _empty_plan(category_id: str, prompt: str) -> dict[str, Any]:
                 "description": f"Original planned beat {index + 1} for {spec['label']}.",
                 "duration_seconds": scene_seconds,
                 "roles": [],
-                "camera": "gentle pan" if spec["aspect"] != "audio" else None,
+                "camera": ("wide", "medium", "close", "reaction")[index % 4] if spec["aspect"] != "audio" else None,
                 "dialogue": "",
                 "captions": True,
+                "story_beat": ("goal", "conflict", "discovery", "resolution")[index % 4],
+                "action": "talk" if index % 2 == 0 else "react",
             }
         )
     return {
@@ -571,6 +639,7 @@ def _guidance(session: dict[str, Any]) -> dict[str, Any]:
         "original_soundtrack": "A playable original WAV assigned to this project.",
         "social_media_video": "A 30–60 second vertical MP4 with captions and a fictional CTA.",
         "childrens_story": "A 2–5 minute landscape story MP4 with original characters.",
+        "educational_cartoon": "A 90-second six-character educational cartoon MP4 with original spoken lines.",
         "business_production_package": "A private ZIP with commercial, social, images, and a brand brief.",
         "image_production": "Original PNG/JPEG character, background, and marketing images.",
     }.get(category or "", "A private Studio project you can resume.")
@@ -737,8 +806,8 @@ class CreativeDirector:
         safety = screen_creative_text(prompt_text)
         if safety["decision"] == BLOCK:
             raise DirectorError("SAFETY_BLOCK", safety["message"], http_status=422)
-        category_id = str(category or "").strip() or None
-        if category_id and category_id not in DIRECTOR_CATEGORIES:
+        category_id = resolve_director_category(str(category or "").strip() or None)
+        if str(category or "").strip() and not category_id:
             raise DirectorError("INVALID_CATEGORY", "Unknown production category")
         session = {
             "id": new_id("cdir"),
@@ -893,6 +962,8 @@ class CreativeDirector:
                 result = self._dispatch(session, name, payload or {}, request_id=req)
             except ProtectedProjectError as exc:
                 raise DirectorError(exc.code, exc.message, http_status=403) from exc
+            except RehearsalError as exc:
+                raise DirectorError(exc.code, exc.message, http_status=exc.http_status) from exc
             except DirectorError:
                 raise
             except Exception as exc:
@@ -994,6 +1065,15 @@ class CreativeDirector:
             "release_stop_active": RELEASE_STOP_ACTIVE,
             "intelligence": "deterministic_templates",
             "live_ai": "BLOCKED",
+            "singing": "BLOCKED",
+            "true_lip_sync": False,
+            "capabilities": {
+                "live_ai": "BLOCKED",
+                "singing": "BLOCKED",
+                "true_lip_sync": "BLOCKED",
+                "phoneme_alignment": "owner_word_timing_import_only",
+                "guided_workflow": True,
+            },
             "preferences": list(session.get("preferences") or []),
             "memory": session.get("memory") or {},
             "quality_class": session.get("quality_class") or "draft_placeholder",
@@ -1197,6 +1277,8 @@ class CreativeDirector:
             return {"ok": True, "message": f"Mode is {session['mode']}.", "mode": session["mode"]}
         if action == "update_plan":
             return self._update_plan(session, payload)
+        if action == "capture_intent":
+            return self._capture_intent(session, payload)
         if action == "create_project":
             return self._create_studio_project(session, payload)
         if action == "generate_script":
@@ -1297,12 +1379,31 @@ class CreativeDirector:
                 _cancel_flag(owner_id, session_id).clear()
                 return self._dispatch(session, name, payload, request_id=request_id)
             return {"ok": True, "message": "Nothing to retry. Continue from the next step shown."}
+        if action == "rehearsal_copy":
+            result = create_rehearsal_copy(
+                session,
+                owner_id=str(session.get("owner_id") or ""),
+                authorize_owner_rehearsal=payload.get("authorize_owner_rehearsal") is True,
+                confirm_fictional_only=payload.get("confirm_fictional_only") is True,
+            )
+            session.setdefault("rehearsal_copies", []).append(
+                {"id": result["rehearsal_id"], "at": _now(), "source_session_id": result["source_session_id"]}
+            )
+            return result
+        if action == "rehearsal_rollback":
+            rehearsal_id = str(payload.get("rehearsal_id") or "").strip()
+            if not rehearsal_id:
+                raise DirectorError("INVALID_INPUT", "rehearsal_id is required")
+            result = rollback_rehearsal_copy(str(session.get("owner_id") or ""), rehearsal_id)
+            copies = [row for row in session.get("rehearsal_copies") or [] if row.get("id") != rehearsal_id]
+            session["rehearsal_copies"] = copies
+            return result
         raise DirectorError("UNKNOWN_ACTION", "That Director action is not in the allowlist.")
 
     def _update_plan(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
-        category = str(payload.get("category") or session.get("category") or "").strip()
-        if category not in DIRECTOR_CATEGORIES:
-            raise DirectorError("INVALID_CATEGORY", "Choose one of the eight production types.")
+        category = resolve_director_category(str(payload.get("category") or session.get("category") or "").strip())
+        if not category or category not in DIRECTOR_CATEGORIES:
+            raise DirectorError("INVALID_CATEGORY", "Choose one of the supported production types.")
         assert_fixture_is_original(payload.get("title"), payload.get("prompt"), json.dumps(payload.get("characters") or []))
         if not session.get("plan") or session.get("category") != category:
             session["plan"] = _empty_plan(category, session.get("prompt") or "")
@@ -1318,6 +1419,8 @@ class CreativeDirector:
         if payload.get("prompt"):
             session["prompt"] = str(payload["prompt"]).strip()[:2000]
             plan["prompt"] = session["prompt"]
+        if payload.get("creative_intent"):
+            plan["creative_intent"] = str(payload["creative_intent"]).strip()[:2000]
         if payload.get("characters"):
             characters = payload["characters"]
             if not isinstance(characters, list):
@@ -1458,14 +1561,76 @@ class CreativeDirector:
                 pass
         return {"ok": True, "message": "Original planning script ready.", "script": pack["short_script"]}
 
+    def _capture_intent(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        text = str(payload.get("intent") or payload.get("text") or payload.get("prompt") or "").strip()[:2000]
+        if not text:
+            raise DirectorError("INVALID_INPUT", "Describe the story you want to make.")
+        assert_fixture_is_original(text)
+        plan = session.get("plan")
+        if plan is None:
+            if session.get("category"):
+                plan = _empty_plan(str(session["category"]), text)
+            else:
+                plan = {"version": 1, "title": "", "prompt": text, "scenes": [], "characters": []}
+            session["plan"] = plan
+        plan["creative_intent"] = text
+        session["prompt"] = session.get("prompt") or text
+        session["plan_version"] = int(session.get("plan_version") or 1) + 1
+        for approval in session.get("approvals") or []:
+            approval["valid"] = False
+        current = str(session.get("next_action") or "")
+        if not session.get("category"):
+            session["next_action"] = "update_plan"
+        elif current in {"", "choose_category", "update_plan"}:
+            session["next_action"] = "generate_script" if session.get("studio_project_id") else "create_project"
+        return {
+            "ok": True,
+            "message": "Creative intent stored on the editable plan. Live AI planning is BLOCKED; this is not autonomous completion.",
+            "live_ai": "BLOCKED",
+            "plan": plan,
+        }
+
     def _generate_storyboard(self, session: dict[str, Any]) -> dict[str, Any]:
+        from app.core.nova.creative_studio.director_motion import timed_speech_cues
+        from app.core.nova.creative_studio.director_performance import (
+            attributed_story_lines,
+            build_shot_plan,
+            hydrate_placeholder_scenes,
+            insert_reaction_pauses,
+            overlay_shot_edits,
+            scene_pause_map,
+            scene_spoken_lines,
+        )
+
         plan = session.get("plan") or {}
+        characters = list(plan.get("characters") or [])
+        duration = float(plan.get("duration_seconds") or 30)
+        title = str(plan.get("title") or session.get("title") or session.get("prompt") or "Harbor Tide")
+        plan["scenes"] = hydrate_placeholder_scenes(plan.get("scenes") or [], characters, duration=duration, title=title)
         scenes = plan.get("scenes") or []
-        session.setdefault("artifacts", []).append({"kind": "storyboard", "scenes": scenes, "at": _now()})
+        dialogue = scene_spoken_lines(scenes) or attributed_story_lines(characters, title=title)
+        timed = insert_reaction_pauses(
+            timed_speech_cues([], dialogue, duration, characters=characters),
+            after=scene_pause_map(scenes),
+        )
+        generated = build_shot_plan(duration=duration, captions=timed, characters=characters, title=title)
+        plan["shots"] = overlay_shot_edits(plan.get("shots"), generated)
+        plan["spoken_cues"] = [{"start": start, "end": end, "text": text} for start, end, text in timed]
+        session["plan"] = plan
+        session["plan_version"] = int(session.get("plan_version") or 1) + 1
+        for approval in session.get("approvals") or []:
+            approval["valid"] = False
+        session.setdefault("artifacts", []).append({"kind": "storyboard", "scenes": scenes, "shots": plan["shots"], "at": _now()})
         session["stage"] = "assets_rights"
         session["next_action"] = "acknowledge_rights"
         session["missing"] = ["rights acknowledgment"]
-        return {"ok": True, "message": "Storyboard beats are ready. Confirm original/cleared rights before preview.", "scenes": scenes}
+        return {
+            "ok": True,
+            "message": "Storyboard beats, shot kinds, and spoken cues are ready. Confirm original/cleared rights before preview. Live AI planning is BLOCKED.",
+            "scenes": scenes,
+            "shots": plan["shots"],
+            "live_ai": "BLOCKED",
+        }
 
     def _acknowledge_rights(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
         if payload.get("original_or_cleared") is not True:
@@ -1500,6 +1665,11 @@ class CreativeDirector:
             session.pop("library_hint", None)
         if session.get("mode") == "professional" and recommended:
             missing.extend(recommended)
+        session["capability_blocks"] = {
+            "live_ai": "BLOCKED",
+            "singing": "BLOCKED",
+            "true_lip_sync": "BLOCKED",
+        }
         session["missing"] = missing
         if missing:
             if "private Studio project" in missing:
@@ -2101,6 +2271,7 @@ class CreativeDirector:
         mapping = (
             ("soundtrack", "original_soundtrack"),
             ("music video", "music_video"),
+            ("educational cartoon", "educational_cartoon"),
             ("children", "childrens_story"),
             ("kids story", "childrens_story"),
             ("social", "social_media_video"),

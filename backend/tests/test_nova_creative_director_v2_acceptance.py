@@ -13,6 +13,7 @@ from app.core.nova.creative_studio.director_acceptance import (
     movie_preview_seconds,
     movie_production_seconds,
     render_category_preview,
+    run_acceptance_suite,
 )
 from app.core.nova.creative_studio.director_longform import (
     cancel_longform,
@@ -80,6 +81,7 @@ def test_fixtures_are_original_and_not_protected():
     assert "Mahyen" not in blob
     assert "Issa" not in blob
     assert "Yeawon" not in blob
+    assert "Kids Letters" not in blob
     for key in (
         "social_media_video",
         "business_commercial",
@@ -89,6 +91,7 @@ def test_fixtures_are_original_and_not_protected():
         "movie",
         "business_production_package",
         "image_production",
+        "educational_cartoon",
     ):
         assert key in FIXTURES
 
@@ -153,6 +156,94 @@ def test_longform_resume_does_not_redo_verified_chapters(tmp_path):
     duration = float(second["output"]["duration_seconds"])
     assert abs(duration - 6) <= 2.0
     assert second["output"]["genuine_photoreal_motion"] is False
+
+
+def test_chapter_spoken_cues_match_cast_and_exclude_title_only_srt():
+    from app.core.nova.creative_studio.director_longform import chapter_spoken_cues, plan_chapters
+
+    chapters = plan_chapters(title="The Lantern Cartographers", total_seconds=8, chapter_count=2)
+    characters = [
+        {"name": "Wren Solace", "color": (200, 148, 84)},
+        {"name": "Bram Kite", "color": (96, 132, 176)},
+        {"name": "Nim Harbor", "color": (168, 96, 140)},
+    ]
+    dialogue, timed = chapter_spoken_cues(chapters[0], 4.0, characters)
+    assert dialogue[0].startswith("Wren Solace:")
+    assert dialogue[1].startswith("Bram Kite:")
+    texts = [row[2] for row in timed]
+    assert any("Wren Solace:" in text and "traces the lantern map" in text for text in texts)
+    assert any("Bram Kite:" in text and "counts the next harbor mark" in text for text in texts)
+    assert all("The Lantern Cartographers — Chapter" not in text for text in texts)
+    assert timed[0][0] == 0.0
+    assert timed[-1][1] == 4.0
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_longform_chapter_srt_matches_spoken_dialogue(tmp_path):
+    characters = [
+        {"name": "Wren Solace", "color": (200, 148, 84)},
+        {"name": "Bram Kite", "color": (96, 132, 176)},
+        {"name": "Nim Harbor", "color": (168, 96, 140)},
+    ]
+    result = render_or_resume_longform(
+        tmp_path / "longform-srt",
+        title="The Lantern Cartographers",
+        total_seconds=8,
+        chapter_count=2,
+        characters=characters,
+        resume=False,
+    )
+    assert result["ok"] is True
+    chapter = Path(result["manifest"]["chapters"][0]["path"])
+    srt = chapter.with_suffix(".srt")
+    text = srt.read_text(encoding="utf-8")
+    assert "Wren Solace:" in text
+    assert "Bram Kite:" in text
+    assert "traces the lantern map" in text
+    assert "The Lantern Cartographers — Chapter 1" not in text.split("\n\n")[0].split("\n", 2)[-1]
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_longform_rebuilds_when_caption_schema_is_stale(tmp_path):
+    import json
+
+    work = tmp_path / "longform-schema"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    chapter = Path(first["manifest"]["chapters"][0]["path"])
+    srt = chapter.with_suffix(".srt")
+    stamp = chapter.stat().st_mtime
+    manifest_path = work / "longform-manifest.json"
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    old_key = dict(payload["plan_key"])
+    old_key.pop("caption_schema", None)
+    payload["plan_key"] = old_key
+    for row in payload.get("chapters") or []:
+        if isinstance(row.get("plan_key"), dict):
+            row["plan_key"] = dict(row["plan_key"])
+            row["plan_key"].pop("caption_schema", None)
+    manifest_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+    srt.write_text(
+        "1\n00:00:00,000 --> 00:00:02,000\nThe Lantern Cartographers — Chapter 1\n",
+        encoding="utf-8",
+    )
+    rebuilt = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    assert rebuilt["ok"] is True
+    assert chapter.stat().st_mtime != stamp
+    text = srt.read_text(encoding="utf-8")
+    assert "traces the lantern map" in text
+    assert "The Lantern Cartographers — Chapter 1" not in text.split("\n\n")[0].split("\n", 2)[-1]
 
 
 @pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
@@ -962,3 +1053,61 @@ def test_longform_refuses_protected_title(tmp_path):
             total_seconds=4,
             chapter_count=2,
         )
+
+
+def test_educational_cartoon_is_a_registered_director_category():
+    director = CreativeDirector()
+    session = director.create_session(
+        "owner-a",
+        prompt="Harbor Tide Lesson six friends count the buoys",
+        category="educational_cartoon",
+        mode="guided",
+    )
+    assert session["category"] == "educational_cartoon"
+    aliased = director.create_session(
+        "owner-a",
+        prompt="Harbor Tide Lesson six friends count the buoys",
+        category="educational-cartoon",
+        mode="guided",
+    )
+    assert aliased["category"] == "educational_cartoon"
+    story = director.create_session(
+        "owner-a",
+        prompt="Pip and the Paper Moon",
+        category="childrens_story",
+        mode="guided",
+    )
+    assert story["category"] == "childrens_story"
+    from app.core.nova.creative_studio.director import DIRECTOR_CATEGORIES, public_categories
+
+    assert "educational_cartoon" in DIRECTOR_CATEGORIES
+    assert "childrens_story" in DIRECTOR_CATEGORIES
+    ids = {row["id"] for row in public_categories()}
+    assert "educational_cartoon" in ids
+    assert "childrens_story" in ids
+    with pytest.raises(DirectorError) as exc:
+        director.create_session("owner-a", prompt="Harbor Tide Lesson", category="not_a_type")
+    assert exc.value.code == "INVALID_CATEGORY"
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required")
+def test_run_acceptance_suite_includes_educational_cartoon(tmp_path):
+    from app.core.nova.creative_studio.store import reset_store_for_tests
+
+    reset_store_for_tests()
+    try:
+        result = run_acceptance_suite(tmp_path / "suite", "owner-a")
+    finally:
+        reset_store_for_tests()
+    assert result["ok"] is True
+    assert "educational_cartoon" in result["categories"]
+    assert "childrens_story" in result["categories"]
+    lesson = result["categories"]["educational_cartoon"]
+    assert lesson["acceptance_id"] == "B01"
+    assert lesson["quality"]["cast_count"] == 6
+    srt = next(row for row in lesson["artifacts"] if row["kind"] == "caption")
+    text = Path(srt["path"]).read_text(encoding="utf-8")
+    assert "Mira Quill:" in text
+    assert "Lina Reed:" in text
+    story = result["categories"]["childrens_story"]
+    assert story["acceptance_id"] == "A03"

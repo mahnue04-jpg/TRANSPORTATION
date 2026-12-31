@@ -460,25 +460,52 @@ def _articulate(sprite: Image.Image, rig: dict[str, Any], *, gesture: str, phase
     return sprite.rotate(lean, resample=Image.Resampling.BICUBIC, expand=False)
 
 
-def _camera_crop(frame: Image.Image, camera: str, frame_index: int, width: int, height: int) -> Image.Image:
+def _camera_crop(
+    frame: Image.Image,
+    camera: str,
+    frame_index: int,
+    width: int,
+    height: int,
+    *,
+    cast_bounds: list[tuple[int, int, int, int]] | None = None,
+) -> Image.Image:
+    """Move the camera without cropping any visible cast bounding box."""
     move = str(camera or "pan").strip().lower()
     if move in {"", "static", "hold"}:
         return frame.resize((width, height), Image.Resampling.LANCZOS) if frame.size != (width, height) else frame
-    scale = 1.08 if move in {"push", "push_in", "zoom"} else 1.06
-    wide = frame.resize((int(width * scale), int(height * scale)), Image.Resampling.LANCZOS)
-    max_x = max(0, wide.width - width)
-    max_y = max(0, wide.height - height)
+    if frame.size != (width, height):
+        frame = frame.resize((width, height), Image.Resampling.LANCZOS)
+    zooming = move in {"push", "push_in", "zoom"}
+    scale = 1.08 if zooming else 1.06
     travel = (math.sin(frame_index / 18.0) + 1) / 2
-    if move in {"push", "push_in", "zoom"}:
+    if zooming:
         travel = min(1.0, frame_index / 48.0)
-        crop_w = int(wide.width - (wide.width - width) * travel)
-        crop_h = int(wide.height - (wide.height - height) * travel)
-        left = (wide.width - crop_w) // 2
-        top = (wide.height - crop_h) // 2
-        return wide.crop((left, top, left + crop_w, top + crop_h)).resize((width, height), Image.Resampling.LANCZOS)
-    left = int(max_x * travel) if move != "pan_left" else int(max_x * (1 - travel))
-    top = max_y // 2
-    return wide.crop((left, top, left + width, top + height))
+        scale = 1.0 + (scale - 1.0) * travel
+
+    bounds = [
+        (max(0, l - 2), max(0, t - 2), min(width, r + 2), min(height, b + 2))
+        for l, t, r, b in (cast_bounds or [])
+        if r > l and b > t
+    ]
+    if bounds:
+        left_bound = min(b[0] for b in bounds)
+        top_bound = min(b[1] for b in bounds)
+        right_bound = max(b[2] for b in bounds)
+        bottom_bound = max(b[3] for b in bounds)
+        scale = min(scale, width / max(1, right_bound - left_bound),
+                    height / max(1, bottom_bound - top_bound))
+    # Round outward so a boundary pixel is never lost to the zoom.
+    crop_w = min(width, math.ceil(width / scale))
+    crop_h = min(height, math.ceil(height / scale))
+    free_x, free_y = width - crop_w, height - crop_h
+    fraction = 0.5 if zooming else (1 - travel if move == "pan_left" else travel)
+    left, top = int(free_x * fraction), free_y // 2
+    if bounds:
+        left = max(max(0, right_bound - crop_w), min(left, min(free_x, left_bound)))
+        top = max(max(0, bottom_bound - crop_h), min(top, min(free_y, top_bound)))
+    return frame.crop((left, top, left + crop_w, top + crop_h)).resize(
+        (width, height), Image.Resampling.LANCZOS
+    )
 
 
 def _segments_for_scene(character_ids: list[str], safe_count: int, speaker_id: str, speaking: bool) -> list[list[str]]:
@@ -681,12 +708,18 @@ def render_imported_frame(
         sprite = item["sprite"]
         x = int(item["x"])
         y = int(item["y"])
-        for left, top, right, bottom in occupied:
-            overlap_x = min(x + sprite.width, right) - max(x, left)
-            overlap_y = min(y + sprite.height, bottom) - max(y, top)
-            if overlap_x > sprite.width * 0.35 and overlap_y > sprite.height * 0.35:
-                shift = max(6, overlap_x // 2)
-                x += shift if x + sprite.width // 2 >= (left + right) // 2 else -shift
+        for _pass in range(4):
+            moved = False
+            for left, top, right, bottom in occupied:
+                overlap_x = min(x + sprite.width, right) - max(x, left)
+                overlap_y = min(y + sprite.height, bottom) - max(y, top)
+                if overlap_x > max(2, int(sprite.width * 0.08)) and overlap_y > max(2, int(sprite.height * 0.08)):
+                    shift = max(6, overlap_x)
+                    x += shift if x + sprite.width // 2 >= (left + right) // 2 else -shift
+                    x = max(0, min(x, max(0, width - sprite.width)))
+                    moved = True
+            if not moved:
+                break
         x = max(0, min(x, max(0, width - sprite.width)))
         # Do not mirror approved asymmetric wardrobe/character art.
         if interact and not item["speaking"] and item["role"] in {"crowd", "background"}:
@@ -701,7 +734,7 @@ def render_imported_frame(
     elif plan_scene.get("foreground_url"):
         raise MovieRenderError("FOREGROUND_MISSING", "The assigned foreground image is missing.")
 
-    framed = _camera_crop(canvas.convert("RGB"), str(plan_scene.get("camera") or "pan"), frame_index, width, height)
+    framed = _camera_crop(canvas.convert("RGB"), str(plan_scene.get("camera") or "pan"), frame_index, width, height, cast_bounds=occupied)
     return framed
 
 

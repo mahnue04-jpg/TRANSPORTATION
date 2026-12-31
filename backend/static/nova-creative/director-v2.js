@@ -101,6 +101,7 @@
     lastSafeAction = "";
     renderCategories([]);
     renderStages([]);
+    renderShotPlan(null);
     renderArtifacts([]);
     var missing = $("director-v2-missing");
     if (missing) missing.textContent = "";
@@ -287,6 +288,23 @@
       host.appendChild(item);
     });
   }
+  function renderShotPlan(state) {
+    var host = $("director-v2-shot-plan");
+    if (!host) return;
+    host.innerHTML = "";
+    var shots = (state && state.plan && state.plan.shots) || [];
+    shots.forEach(function (row) {
+      var item = document.createElement("li");
+      item.className = "director-v2-stage";
+      item.dataset.status = "planned";
+      var kind = row.kind || "medium";
+      var beat = row.story_beat || "";
+      var env = row.environment || "";
+      var cue = row.line || row.caption || "";
+      item.textContent = "Shot " + (row.index || "") + " · " + kind + (beat ? " · " + beat : "") + (env ? " · " + env : "") + (cue ? " · " + String(cue).slice(0, 72) : "");
+      host.appendChild(item);
+    });
+  }
   function isVideoArtifact(row) {
     var kind = String((row && (row.kind || row.type || row.media_type)) || "").toLowerCase();
     var name = String((row && (row.name || row.filename || "")) || "").toLowerCase();
@@ -421,6 +439,7 @@
     }
     renderGuidance(state);
     renderStages((state && state.stage_board) || []);
+    renderShotPlan(state);
     renderArtifacts((state && state.artifacts) || []);
     renderLibrary(state);
     updateControls(state);

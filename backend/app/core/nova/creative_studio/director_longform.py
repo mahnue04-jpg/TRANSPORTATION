@@ -19,9 +19,14 @@ from app.core.nova.creative_studio.director_media import (
     sha256_file,
     write_srt,
 )
-from app.core.nova.creative_studio.director_motion import assemble_talking_clip
+from app.core.nova.creative_studio.director_motion import (
+    assemble_talking_clip,
+    attributed_dialogue,
+    timed_speech_cues,
+)
 from app.core.nova.creative_studio.director_protect import assert_fixture_is_original, assert_not_protected
 
+CAPTION_SCHEMA = "spoken_attributed_v1"
 CHAPTER_PALETTES = (
     ((34, 74, 92), (120, 84, 48)),
     ((48, 92, 74), (92, 64, 40)),
@@ -66,6 +71,23 @@ def save_manifest(work: Path, manifest: dict[str, Any]) -> Path:
     tmp.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
     tmp.replace(path)
     return path
+
+
+def chapter_spoken_cues(
+    spec: dict[str, Any],
+    seconds: float,
+    characters: list[dict[str, Any]] | None,
+) -> tuple[list[str], list[tuple[float, float, str]]]:
+    """SRT, burned captions, and local speech share the same attributed lines."""
+    from app.core.nova.creative_studio.director_performance import chapter_story_lines
+
+    cast = list(characters or [{"name": "Wren Solace", "color": (200, 148, 84)}])
+    dialogue = attributed_dialogue(
+        chapter_story_lines(int(spec.get("index") or 1), cast, heading=str(spec.get("heading") or "")),
+        cast,
+    )
+    timed = timed_speech_cues([], dialogue, seconds, characters=cast)
+    return dialogue, timed
 
 
 def plan_chapters(
@@ -127,6 +149,7 @@ def render_or_resume_longform(
         "width": int(width),
         "height": int(height),
         "characters": _character_fingerprint(characters),
+        "caption_schema": CAPTION_SCHEMA,
     }
     manifest = load_manifest(work) if resume else {
         "schema": "amicor_director_longform_v1",
@@ -169,12 +192,8 @@ def render_or_resume_longform(
         chapter_dir.mkdir(parents=True, exist_ok=True)
         palette = CHAPTER_PALETTES[(spec["index"] - 1) % len(CHAPTER_PALETTES)]
         seconds = float(spec["duration_seconds"])
-        caption_end = min(8.0, seconds * 0.4)
-        caption_end = max(0.4, min(caption_end, seconds - 0.4)) if seconds > 0.8 else seconds
-        write_srt(
-            chapter_dir / f"{spec['id']}.srt",
-            [(0.0, caption_end, spec["title"]), (caption_end, seconds, spec["heading"])],
-        )
+        cast = characters or [{"name": "Wren Solace", "color": (200, 148, 84)}]
+        dialogue, timed = chapter_spoken_cues(spec, seconds, cast)
         if video_path.exists():
             video_path.unlink()
         encoded = assemble_talking_clip(
@@ -185,12 +204,9 @@ def render_or_resume_longform(
             height=height,
             palette=palette,
             title=spec["title"],
-            characters=characters or [{"name": "Wren Solace", "color": (200, 148, 84)}],
-            captions=[(0.0, caption_end, spec["title"]), (caption_end, seconds, spec["heading"])],
-            dialogue=[
-                f"{spec['heading']}. Wren traces the lantern map.",
-                "Bram counts the next harbor mark aloud.",
-            ],
+            characters=cast,
+            captions=timed,
+            dialogue=dialogue,
             mood="warm" if spec["index"] % 2 else "bright",
             genre="cinematic",
             imported_still=imported_still,
@@ -202,6 +218,11 @@ def render_or_resume_longform(
             character_rig=character_rig,
             quality_class=quality_class,
         )
+        encoded_cues = []
+        for row in encoded.get("timed_cues") or []:
+            if isinstance(row, dict):
+                encoded_cues.append((float(row.get("start") or 0), float(row.get("end") or 0), str(row.get("text") or "")))
+        write_srt(chapter_dir / f"{spec['id']}.srt", encoded_cues or timed)
         if abs(float(encoded.get("duration_seconds") or 0) - spec["duration_seconds"]) > 2.0:
             raise DirectorMediaError(
                 "SEGMENT_DURATION",

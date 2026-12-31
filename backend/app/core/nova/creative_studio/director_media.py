@@ -24,7 +24,7 @@ from app.core.nova.creative_studio.soundtrack import SoundtrackError, write_orig
 
 FONT_PATH = Path(__file__).resolve().parent / "fonts" / "DejaVuSans.ttf"
 MAX_SCORE_SECONDS = 120.0
-SEAM_REPAIR_VERSION = 1
+SEAM_REPAIR_VERSION = 2
 
 
 class DirectorMediaError(RuntimeError):
@@ -220,6 +220,7 @@ def probe_media(path: Path) -> dict[str, Any]:
                 "width": (video or {}).get("width"),
                 "height": (video or {}).get("height"),
                 "avg_frame_rate": (video or {}).get("avg_frame_rate"),
+                "time_base": (video or {}).get("time_base"),
             }
             if video
             else None,
@@ -460,6 +461,13 @@ def repair_chapter_open_seams(parts: list[Path], output: Path, *, work: Path, re
             continue
         fps = _stream_fps(part)
         frame_dur = 1.0 / float(fps)
+        # The concat demuxer requires matching stream time bases. A fixed
+        # 16384 timescale corrupts timestamps for chapters encoded at 10 fps
+        # (commonly 1/10240), even when FFmpeg exits successfully.
+        time_base = str((probe_media(part).get("video") or {}).get("time_base") or "")
+        numerator, _, denominator = time_base.partition("/")
+        if numerator != "1" or not denominator.isdigit() or int(denominator) <= 0:
+            raise DirectorMediaError("SEAM_TIME_BASE", f"Unsupported chapter video time base: {time_base}")
         keys = _keyframe_times(part)
         gop_end = keys[1] if len(keys) > 1 else 1.0
         if gop_end <= frame_dur:
@@ -497,7 +505,7 @@ def repair_chapter_open_seams(parts: list[Path], output: Path, *, work: Path, re
                 "-keyint_min",
                 str(fps),
                 "-video_track_timescale",
-                "16384",
+                denominator,
                 "-c:a",
                 "aac",
                 "-ar",

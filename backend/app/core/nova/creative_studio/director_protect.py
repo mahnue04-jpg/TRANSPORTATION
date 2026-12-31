@@ -19,6 +19,11 @@ PROTECTED_PROJECT_TITLES = frozenset(
         "magical forest adventure — owner acceptance",
         "magical forest adventure - owner acceptance",
         "magical forest adventure owner acceptance",
+        "amicor kids letters come alive",
+        "kids letters come alive",
+        "amicor kids letters",
+        "kids letters come alive — owner acceptance",
+        "kids letters come alive - owner acceptance",
     }
 )
 
@@ -26,6 +31,8 @@ PROTECTED_TITLE_FRAGMENTS = (
     "magical forest adventure",
     "enchanted river",
     "finding the star",
+    "kids letters come alive",
+    "amicor kids letters",
 )
 
 PROTECTED_CHARACTER_NAMES = frozenset(
@@ -125,7 +132,13 @@ def is_protected_project(
         return True
     if meta.get("magical_forest_adventure") is True:
         return True
-    if str(meta.get("owner_hold") or "").strip().lower() in {"magical_forest_adventure", "family_project"}:
+    if meta.get("kids_letters_come_alive") is True:
+        return True
+    if str(meta.get("owner_hold") or "").strip().lower() in {
+        "magical_forest_adventure",
+        "kids_letters_come_alive",
+        "family_project",
+    }:
         return True
     title_norm = _norm(title) or _norm(meta.get("title") or meta.get("working_title"))
     if title_norm in PROTECTED_PROJECT_TITLES:
@@ -164,9 +177,9 @@ def assert_not_protected(
         raise ProtectedProjectError(
             "PROTECTED_PROJECT",
             (
-                "Magical Forest Adventure and its characters, recordings, scenes, "
-                "jobs, and checkpoints are frozen. "
-                f"Refused {operation}."
+                "Magical Forest Adventure and AMICOR Kids Letters Come Alive, "
+                "including their characters, recordings, scenes, jobs, and checkpoints, "
+                f"are frozen. Refused {operation}."
             ),
         )
 
@@ -176,7 +189,7 @@ def assert_fixture_is_original(*parts: Any) -> None:
     if hits:
         raise ProtectedProjectError(
             "PROTECTED_FIXTURE_REFUSED",
-            "Synthetic fixtures must not reuse Magical Forest Adventure names, assets, or scenes.",
+            "Synthetic fixtures must not reuse Magical Forest Adventure or Kids Letters Come Alive names, assets, or scenes.",
         )
 
 

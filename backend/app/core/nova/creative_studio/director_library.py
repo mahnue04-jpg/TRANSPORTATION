@@ -40,6 +40,7 @@ LIBRARY_ROLES = (
     "sfx",
     "narration",
     "character_rig",
+    "word_timing",
 )
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
@@ -57,6 +58,7 @@ ROLE_SPEC: dict[str, dict[str, Any]] = {
     "sfx": {"suffixes": AUDIO_SUFFIXES, "max_bytes": 12 * 1024 * 1024, "kind": "audio"},
     "narration": {"suffixes": AUDIO_SUFFIXES, "max_bytes": 12 * 1024 * 1024, "kind": "audio"},
     "character_rig": {"suffixes": RIG_SUFFIXES, "max_bytes": 1024 * 1024, "kind": "json"},
+    "word_timing": {"suffixes": RIG_SUFFIXES, "max_bytes": 1024 * 1024, "kind": "json"},
 }
 
 # Any one of these roles satisfies an imported-quality preview for the category.
@@ -64,6 +66,7 @@ CATEGORY_ANY_ROLES: dict[str, tuple[str, ...]] = {
     "social_media_video": ("product", "presenter", "footage"),
     "business_commercial": ("product", "presenter", "footage"),
     "childrens_story": ("character", "background", "product"),
+    "educational_cartoon": ("character", "background", "product"),
     "music_video": ("soundtrack", "footage", "product"),
     "original_soundtrack": ("soundtrack", "narration"),
     "movie": ("character", "background", "product", "footage"),
@@ -218,8 +221,11 @@ def ingest_bytes(
         operation="director_library_ingest",
     )
     parsed_rig = None
+    parsed_timing = None
     if spec["kind"] == "image":
         _verify_image(data)
+    elif spec["kind"] == "json" and chosen == "word_timing":
+        parsed_timing = parse_word_timing(data)
     elif spec["kind"] == "json":
         parsed_rig = parse_character_rig(data)
     asset_id = new_id("clib")
@@ -244,6 +250,12 @@ def ingest_bytes(
     }
     if parsed_rig is not None:
         row["rig"] = parsed_rig
+    if parsed_timing is not None:
+        row["word_timing"] = parsed_timing
+        row["phoneme_accurate"] = True
+        row["lip_sync"] = False
+        row["singing"] = False
+        row["alignment_source"] = "owner_provided"
     existing = [item for item in library_rows(session) if str(item.get("role") or "") != chosen]
     existing.append(row)
     session["library"] = existing
@@ -446,6 +458,52 @@ def parse_character_rig(data: bytes | dict[str, Any] | Path) -> dict[str, Any]:
     }
 
 
+def parse_word_timing(data: bytes | dict[str, Any] | Path) -> list[dict[str, Any]]:
+    """Owner-provided word/viseme windows. Not a live aligner and not singing."""
+    payload: Any
+    if isinstance(data, Path):
+        try:
+            payload = json.loads(data.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            _director_error("INVALID_WORD_TIMING", "Word timing JSON could not be read.")
+    elif isinstance(data, (bytes, bytearray)):
+        try:
+            payload = json.loads(bytes(data).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            _director_error("INVALID_WORD_TIMING", "Word timing JSON could not be read.")
+    elif isinstance(data, dict):
+        payload = data
+    elif isinstance(data, list):
+        payload = {"words": data}
+    else:
+        _director_error("INVALID_WORD_TIMING", "Word timing JSON could not be read.")
+    rows = payload.get("words") or payload.get("cues") or payload.get("visemes") if isinstance(payload, dict) else payload
+    if not isinstance(rows, list) or not rows:
+        _director_error("INVALID_WORD_TIMING", "Word timing needs a words, cues, or visemes list with start/end times.")
+    parsed: list[dict[str, Any]] = []
+    for item in rows[:400]:
+        if not isinstance(item, dict):
+            continue
+        try:
+            start = float(item.get("start") if item.get("start") is not None else item.get("t") or 0.0)
+            end = float(item.get("end") if item.get("end") is not None else start + 0.12)
+        except (TypeError, ValueError):
+            continue
+        if end <= start:
+            continue
+        parsed.append(
+            {
+                "start": round(start, 3),
+                "end": round(end, 3),
+                "word": str(item.get("word") or item.get("text") or "")[:40],
+                "viseme": str(item.get("viseme") or item.get("shape") or "wide")[:12],
+            }
+        )
+    if not parsed:
+        _director_error("INVALID_WORD_TIMING", "Word timing rows need numeric start/end windows.")
+    return parsed
+
+
 def draw_imported_frame(
     *,
     width: int,
@@ -467,6 +525,9 @@ def draw_imported_frame(
     """Composite imported stills with measured wrap. Not photoreal. Not Magical Forest."""
     from app.core.nova.creative_studio.director_motion import (
         _draw_character,
+        clamp_overlay_bars,
+        safe_cast_slots,
+        speaker_index_for_caption,
         text_line_step,
         wrap_text_to_width,
     )
@@ -532,36 +593,6 @@ def draw_imported_frame(
         if layout == 2:
             chip_x = width - 20 - (index + 1) * (chip.size[0] + 10)
         canvas.paste(chip, (chip_x, int(height * 0.54)))
-    if rig:
-        from app.core.nova.creative_studio.director_motion import visible_cast
-
-        fallback_name = (rig.get("name") if isinstance(rig, dict) else None) or "Cast"
-        cast, _extras = visible_cast(characters or [{"name": fallback_name, "color": (216, 140, 88)}])
-        n = max(1, len(cast))
-        ground_y = int(height * 0.70)
-        interacting = n >= 2 and (shot_index % 2 == 1)
-        for index, character in enumerate(cast):
-            color = character.get("color") or (88, 140, 168)
-            if not (isinstance(color, (list, tuple)) and len(color) == 3):
-                color = (88, 140, 168)
-            lane = (index + 1) / (n + 1)
-            travel = math.sin(t * 0.7 + index) * 0.08
-            cx = int(width * (lane + travel)) + pan
-            cy = ground_y
-            scale = int(min(width, height) * (0.08 if height > width else 0.10))
-            facing = 1 if travel >= 0 else -1
-            speaker = index == shot_index % n
-            _draw_character(
-                draw,
-                cx=cx,
-                cy=cy,
-                scale=scale,
-                color=tuple(int(c) for c in color),
-                t=t + index * 0.37,
-                mouth=mouth if speaker else mouth * 0.25,
-                facing=facing,
-                interacting=interacting,
-            )
     margin = max(14, width // 36)
     usable = max(40, width - margin * 2 - 4)
 
@@ -573,31 +604,78 @@ def draw_imported_frame(
             size -= 1
             font = load_font(size)
             lines = wrap_text_to_width(draw, text, font, usable, rows)
-        if any("…" in line for line in lines) and rows < 3:
+        if any("…" in line for line in lines) and rows < 3 and height >= 360:
             return _fit(text, start, minimum, 3)
         return font, lines
 
-    title_font, title_lines = _fit(title, max(15, min(28, height // 22)), 13, 2)
-    cap_font, cap_lines = _fit(caption, max(13, min(24, height // 24)), 12, 2)
-    cta_font, cta_lines = _fit(cta, max(12, min(20, height // 28)), 11, 2) if cta else (load_font(12), [])
+    fit_rows = 2 if height >= 320 else 1
+    title_font, title_lines = _fit(title, max(15, min(28, height // 22)), 13, fit_rows)
+    cap_font, cap_lines = _fit(caption, max(13, min(24, height // 24)), 12, fit_rows)
+    cta_font, cta_lines = _fit(cta, max(12, min(20, height // 28)), 11, fit_rows) if cta else (load_font(12), [])
     title_h = text_line_step(draw, title_font, minimum=max(18, height // 28))
     cap_h = text_line_step(draw, cap_font, minimum=max(18, height // 30))
     cta_h = text_line_step(draw, cta_font, minimum=max(18, height // 30))
     bar_h = 10 + len(title_lines) * title_h + 10
-    bar_h = max(bar_h, 56)
+    bar_h = max(bar_h, min(56, max(24, height // 8)))
+    footer_h = 10 + len(cap_lines) * cap_h + len(cta_lines) * cta_h + 8
+    cap_top = max(bar_h + 8, height - footer_h)
+    caption_bar = height - cap_top
+    bar_h, caption_bar = clamp_overlay_bars(height, bar_h, caption_bar)
+    cap_top = height - caption_bar
+    if rig:
+        from app.core.nova.creative_studio.director_motion import visible_cast
+
+        fallback_name = (rig.get("name") if isinstance(rig, dict) else None) or "Cast"
+        cast, _extras = visible_cast(characters or [{"name": fallback_name, "color": (216, 140, 88)}])
+        n = max(1, len(cast))
+        interacting = n >= 2 and (shot_index % 2 == 1)
+        speaker_index = speaker_index_for_caption(caption, cast)
+        heights = []
+        for character in cast:
+            try:
+                heights.append(float(character.get("relative_height") or 1.0))
+            except (TypeError, ValueError):
+                heights.append(1.0)
+        slots = safe_cast_slots(n, width=width, height=height, title_bar=bar_h, caption_bar=caption_bar, relative_heights=heights)
+        for index, character in enumerate(cast):
+            color = character.get("color") or (88, 140, 168)
+            if not (isinstance(color, (list, tuple)) and len(color) == 3):
+                color = (88, 140, 168)
+            slot = slots[index]
+            sway = int(3 * math.sin(t * 0.7 + index))
+            cx = int(slot["cx"]) + sway
+            cy = int(slot["cy"])
+            scale = int(slot["scale"])
+            facing = 1 if sway >= 0 else -1
+            speaker = speaker_index == index if speaker_index is not None else index == shot_index % n
+            _draw_character(
+                draw,
+                cx=cx,
+                cy=cy,
+                scale=scale,
+                color=tuple(int(c) for c in color),
+                t=t + index * 0.37,
+                mouth=mouth if speaker else mouth * 0.18,
+                facing=facing,
+                interacting=interacting and speaker,
+            )
     draw.rectangle((0, 0, width, bar_h), fill=(16, 14, 12))
     y = 8
     for line in title_lines:
+        if y + title_h > bar_h:
+            break
         draw.text((margin, y), line, fill=(250, 248, 242), font=title_font)
         y += title_h
-    footer_h = 10 + len(cap_lines) * cap_h + len(cta_lines) * cta_h + 8
-    cap_top = max(bar_h + 8, height - footer_h)
     draw.rectangle((0, cap_top, width, height), fill=(16, 14, 12))
     y = cap_top + 6
     for line in cap_lines:
+        if y + cap_h > height:
+            break
         draw.text((margin, y), line, fill=(250, 248, 242), font=cap_font)
         y += cap_h
     for line in cta_lines:
+        if y + cta_h > height:
+            break
         draw.text((margin, y), line, fill=(244, 213, 141), font=cta_font)
         y += cta_h
     return canvas

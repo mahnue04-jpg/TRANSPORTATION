@@ -27,6 +27,11 @@ LENGTHEN_RE = re.compile(r"(lengthen|extend)\s+(this\s+)?(the\s+)?scene(?:\s+(\d
 PREFER_RE = re.compile(r"prefer\s+(.{3,80})", re.I)
 MISSING_RE = re.compile(r"(what('?s| is)\s+missing|missing\s+items|what\s+do\s+i\s+need)", re.I)
 NEXT_RE = re.compile(r"(what\s+next|next\s+step|continue|keep\s+going)", re.I)
+INTENT_RE = re.compile(r"^(intent|i want|the story is)\s*[:\-]?\s*(.{12,})", re.I)
+CLOSE_ON_RE = re.compile(r"close\s+(?:up\s+)?on\s+([A-Za-z][\w' -]{1,40})", re.I)
+KIND_RE = re.compile(r"(?:make\s+)?scene\s+(\d+)\s+(?:a\s+)?(wide|medium|close|reaction)(?:\s+shot)?", re.I)
+PAUSE_RE = re.compile(r"pause\s+after\s+(?:scene\s+)?(\d+)", re.I)
+REVISE_RE = re.compile(r"revise\s+scene\s+(\d+)\s*[:\-]\s*(.+)", re.I)
 
 
 def is_injection(text: str) -> bool:
@@ -86,12 +91,81 @@ def apply_plain_language(session: dict[str, Any], user_text: str) -> dict[str, A
         applied.append("explain_next")
         notes.append(f"Next allowlisted action: {session.get('next_action') or 'choose_category'}.")
 
+    intent_match = INTENT_RE.search(user_text)
+    if intent_match:
+        captured = intent_match.group(2).strip()[:800]
+        plan["creative_intent"] = captured
+        applied.append("capture_intent")
+        notes.append("Creative intent was stored on this plan. Live AI planning stays BLOCKED.")
+        _bump_plan(session, reroute=False)
+
+    close_on = CLOSE_ON_RE.search(user_text)
+    if close_on:
+        name = close_on.group(1).strip()[:40]
+        plan["prefer_close_on"] = name
+        for shot in plan.get("shots") or []:
+            caption = str(shot.get("caption") or shot.get("line") or "")
+            if name.casefold() in caption.casefold():
+                shot["kind"] = "close"
+        applied.append("prefer_close_on")
+        notes.append(f"Close shots will prefer {name}.")
+        _bump_plan(session)
+
+    kind_match = KIND_RE.search(user_text)
+    if kind_match:
+        index = int(kind_match.group(1))
+        kind = kind_match.group(2).lower()
+        for row in plan.get("scenes") or []:
+            if int(row.get("index") or 0) == index:
+                row["camera"] = kind
+                break
+        for shot in plan.get("shots") or []:
+            scene = int(shot.get("scene_index") or 0)
+            hold = bool(shot.get("hold")) or not str(shot.get("caption") or "").strip()
+            if scene == index and not hold:
+                shot["kind"] = kind
+        applied.append("set_shot_kind")
+        notes.append(f"Scene {index} is now a {kind} shot.")
+        _bump_plan(session)
+
+    pause_match = PAUSE_RE.search(user_text)
+    if pause_match:
+        index = int(pause_match.group(1))
+        for row in plan.get("scenes") or []:
+            if int(row.get("index") or 0) == index:
+                row["reaction_pause"] = 0.8
+                break
+        applied.append("reaction_pause")
+        notes.append(f"A reaction pause was added after scene {index}.")
+        _bump_plan(session)
+
+    revise_match = REVISE_RE.search(user_text)
+    if revise_match:
+        index = int(revise_match.group(1))
+        text = revise_match.group(2).strip()[:600]
+        from app.core.nova.creative_studio.director_protect import assert_fixture_is_original
+
+        assert_fixture_is_original(text)
+        for row in plan.get("scenes") or []:
+            if int(row.get("index") or 0) == index:
+                row["dialogue"] = text
+                row["description"] = text
+                applied.append("revise_scene")
+                notes.append(f"Scene {index} dialogue was updated. Unrelated scenes were kept.")
+                _bump_plan(session)
+                break
+
     session["memory"] = {
         "last_user": user_text[:200],
         "preferences": list(session.get("preferences") or []),
         "applied": applied,
+        "creative_intent": plan.get("creative_intent"),
     }
-    return {"applied": applied, "notes": notes, "plan_changed": "shorten_scene" in applied or "lengthen_scene" in applied, "blocked": None}
+    plan_changed = any(
+        name in applied
+        for name in ("shorten_scene", "lengthen_scene", "capture_intent", "prefer_close_on", "set_shot_kind", "reaction_pause", "revise_scene")
+    )
+    return {"applied": applied, "notes": notes, "plan_changed": plan_changed, "blocked": None}
 
 
 def assistant_reply(session: dict[str, Any], *, user_text: str, intent: dict[str, Any]) -> str:
@@ -192,8 +266,9 @@ def route_after_plan_edit(session: dict[str, Any]) -> None:
     session["stage"] = "preflight"
 
 
-def _bump_plan(session: dict[str, Any]) -> None:
+def _bump_plan(session: dict[str, Any], *, reroute: bool = True) -> None:
     session["plan_version"] = int(session.get("plan_version") or 1) + 1
     for approval in session.get("approvals") or []:
         approval["valid"] = False
-    route_after_plan_edit(session)
+    if reroute:
+        route_after_plan_edit(session)

@@ -1,4 +1,4 @@
-"""Isolated original acceptance fixtures for the eight production categories.
+"""Isolated original acceptance fixtures for registered Director production categories.
 
 Fictional brands and stories only. Never Magical Forest Adventure. Local
 PIL + ffmpeg + original scores. Paid providers stay unused.
@@ -24,7 +24,12 @@ from app.core.nova.creative_studio.director_media import (
     write_srt,
     write_zip,
 )
-from app.core.nova.creative_studio.director_motion import MOTION_VISIBLE_CAST, assemble_talking_clip, motion_probe_frames
+from app.core.nova.creative_studio.director_motion import (
+    MOTION_VISIBLE_CAST,
+    assemble_talking_clip,
+    motion_probe_frames,
+    parse_spoken_caption,
+)
 from app.core.nova.creative_studio.director_protect import assert_fixture_is_original, assert_not_protected
 
 # Entirely original fictional identities. Do not reuse owner-project names.
@@ -71,12 +76,12 @@ FIXTURES: dict[str, dict[str, Any]] = {
         "width": 960,
         "height": 540,
         "captions": [
-            "Pip folded a paper moon and set it on the hill.",
-            "Tilda the lantern-cart mapper hummed a new path.",
-            "The crease turned, and Pip waved the lantern twice.",
-            "Tilda counted the next harbor mark aloud.",
-            "They shared the map and waited for the glow.",
-            "They followed the silver crease until morning.",
+            "Pip Quill: I folded a paper moon and set it on the hill.",
+            "Tilda Map: I hummed a new path for the lantern-cart.",
+            "Pip Quill: The crease turned, so I waved the lantern twice.",
+            "Tilda Map: I counted the next harbor mark aloud.",
+            "Pip Quill: We shared the map and waited for the glow.",
+            "Tilda Map: We followed the silver crease until morning.",
         ],
         "characters": [
             {"name": "Pip Quill", "color": (216, 140, 88)},
@@ -158,6 +163,32 @@ FIXTURES: dict[str, dict[str, Any]] = {
         "palette_background": ((36, 56, 44), (120, 148, 96)),
         "palette_marketing": ((88, 64, 48), (212, 180, 120)),
     },
+    "educational_cartoon": {
+        "brand": "Harbor Tide Lesson",
+        "title": "Harbor Tide Lesson — six friends count the buoys",
+        "cta": "",
+        "seconds": 90,
+        "width": 960,
+        "height": 540,
+        "file_stem": "B01-harbor-tide-lesson",
+        "captions": [
+            "Mira Quill: Six buoys mark the harbor path.",
+            "Theo Reed: Count with me: one, then two.",
+            "Nia Lamp: Three sits by the quiet dock.",
+            "Calder Finch: Four leans toward the channel.",
+            "Remy Cole: Five is the last red mark.",
+            "Lina Reed: Six, and the lesson is done.",
+        ],
+        "characters": [
+            {"name": "Mira Quill", "color": (216, 140, 88), "relative_height": 0.92, "wardrobe": "amber coat"},
+            {"name": "Theo Reed", "color": (72, 124, 168), "relative_height": 1.18, "wardrobe": "navy vest"},
+            {"name": "Nia Lamp", "color": (188, 96, 120), "relative_height": 0.86, "wardrobe": "rose scarf"},
+            {"name": "Calder Finch", "color": (96, 140, 108), "relative_height": 1.10, "wardrobe": "olive apron"},
+            {"name": "Remy Cole", "color": (168, 84, 64), "relative_height": 1.00, "wardrobe": "copper jacket"},
+            {"name": "Lina Reed", "color": (196, 132, 72), "relative_height": 0.96, "wardrobe": "brass lantern pin"},
+        ],
+        "palette": ((36, 64, 96), (212, 176, 112)),
+    },
 }
 
 
@@ -217,7 +248,25 @@ def _session_fixture(category: str, session: dict[str, Any]) -> dict[str, Any]:
                 color = tuple(max(0, min(255, int(c))) for c in color)
             except (TypeError, ValueError):
                 color = fallback
-        painted.append({"name": name[:40], "color": tuple(color)})
+        identity = {"name": name[:40], "color": tuple(color)}
+        try:
+            height = float(row.get("relative_height") or 0)
+        except (TypeError, ValueError):
+            height = 0.0
+        if height <= 0:
+            match = next((item for item in (fx.get("characters") or []) if str(item.get("name") or "") == name[:40]), None)
+            try:
+                height = float((match or {}).get("relative_height") or 1.0)
+            except (TypeError, ValueError):
+                height = 1.0
+        identity["relative_height"] = height
+        wardrobe = str(row.get("wardrobe") or row.get("clothing") or "").strip()
+        if not wardrobe:
+            match = next((item for item in (fx.get("characters") or []) if str(item.get("name") or "") == name[:40]), None)
+            wardrobe = str((match or {}).get("wardrobe") or (match or {}).get("clothing") or "").strip()
+        if wardrobe:
+            identity["wardrobe"] = wardrobe[:80]
+        painted.append(identity)
     if painted:
         fx["cast_planned"] = len(painted)
         fx["characters"] = painted
@@ -228,8 +277,13 @@ def _session_fixture(category: str, session: dict[str, Any]) -> dict[str, Any]:
     prompt = str(session.get("prompt") or plan.get("prompt") or "").strip()
     if prompt and fx.get("captions"):
         captions = list(fx["captions"])
-        captions[0] = prompt[:90]
-        fx["captions"] = captions
+        speaker, _line = parse_spoken_caption(captions[0])
+        if speaker:
+            # Keep assigned speaker-to-line captions. Never replace dialogue with the prompt.
+            pass
+        else:
+            captions[0] = prompt[:90]
+            fx["captions"] = captions
     brief = session.get("customer_brief") or plan.get("customer_brief") or {}
     if isinstance(brief, dict) and brief:
         for key in (
@@ -277,6 +331,8 @@ def render_category_preview(session: dict[str, Any], root: Path, *, longform_sec
         return _render_commercial(work, session)
     if category == "childrens_story":
         return _render_story(work, session)
+    if category == "educational_cartoon":
+        return _render_educational_cartoon(work, session)
     if category == "music_video":
         return _render_music_video(work, session)
     if category == "original_soundtrack":
@@ -350,6 +406,11 @@ def _clip_imported_kwargs(session: dict[str, Any]) -> dict[str, Any]:
     rig = bundle.get("character_rig")
     if rig is not None:
         kwargs["character_rig"] = rig
+    timing = bundle.get("word_timing")
+    if timing is not None:
+        from app.core.nova.creative_studio.director_library import parse_word_timing
+
+        kwargs["word_timing"] = parse_word_timing(timing)
     if score is not None:
         kwargs["imported_audio"] = score
     elif skip_speech and voice is not None:
@@ -367,6 +428,52 @@ def _quality_note(session: dict[str, Any], draft_message: str, imported_message:
     if imported_quality_class(session) == "user_imported":
         return imported_message
     return draft_message
+
+
+def _cues_from_encoded(encoded: dict[str, Any], fallback: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
+    rows = encoded.get("timed_cues") or []
+    parsed = []
+    for row in rows:
+        if isinstance(row, dict):
+            parsed.append((float(row.get("start") or 0), float(row.get("end") or 0), str(row.get("text") or "")))
+    return parsed or fallback
+
+
+def _plan_preview_kwargs(session: dict[str, Any], *, seconds: float, fallback_lines: list[str], characters: list[dict[str, Any]]) -> dict[str, Any]:
+    from app.core.nova.creative_studio.director_performance import scene_pause_map, scene_spoken_lines
+
+    plan = session.get("plan") or {}
+    scenes = list(plan.get("scenes") or [])
+    dialogue = scene_spoken_lines(scenes)
+    cues = plan.get("spoken_cues") or []
+    kwargs: dict[str, Any] = {}
+    if plan.get("shots"):
+        kwargs["shot_plan"] = list(plan.get("shots") or [])
+    pauses = scene_pause_map(scenes)
+    if pauses:
+        kwargs["reaction_pauses"] = pauses
+    if dialogue:
+        kwargs["captions"] = _timed_captions(dialogue, seconds)
+        kwargs["dialogue"] = dialogue
+    elif cues:
+        kwargs["captions"] = [(float(row.get("start") or 0), float(row.get("end") or 0), str(row.get("text") or "")) for row in cues]
+        kwargs["dialogue"] = [str(row.get("text") or "") for row in cues if str(row.get("text") or "").strip()] or fallback_lines
+    return kwargs
+
+
+def _merge_talking_plan(
+    session: dict[str, Any],
+    *,
+    seconds: float,
+    fallback_lines: list[str],
+    default_captions: list[tuple[float, float, str]],
+    characters: list[dict[str, Any]],
+) -> tuple[list[tuple[float, float, str]], list[str], dict[str, Any]]:
+    extras = _clip_imported_kwargs(session)
+    extras.update(_plan_preview_kwargs(session, seconds=seconds, fallback_lines=fallback_lines, characters=characters))
+    captions = extras.pop("captions", default_captions)
+    dialogue = extras.pop("dialogue", fallback_lines)
+    return captions, dialogue, extras
 
 
 def _timed_captions(captions: list[str], seconds: float) -> list[tuple[float, float, str]]:
@@ -388,7 +495,13 @@ def _render_social(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     srt = work / f"{stem}.srt"
     seconds = _test_seconds(fx["seconds"])
     captions = _timed_captions(fx["captions"], seconds)
-    write_srt(srt, captions)
+    captions, dialogue, extras = _merge_talking_plan(
+        session,
+        seconds=seconds,
+        fallback_lines=list(fx["captions"]),
+        default_captions=captions,
+        characters=fx["characters"],
+    )
     probe = assemble_talking_clip(
         work=work / "encode",
         output=video,
@@ -399,12 +512,13 @@ def _render_social(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         title=fx["title"],
         characters=fx["characters"],
         captions=captions,
-        dialogue=list(fx["captions"]),
+        dialogue=dialogue,
         cta=fx["cta"],
         mood="bright",
         genre="instrumental",
-        **_clip_imported_kwargs(session),
+        **extras,
     )
+    write_srt(srt, _cues_from_encoded(probe, captions))
     evidence = motion_probe_frames(video, [0.2, min(0.9, seconds - 0.05), max(0.3, seconds - 0.15)], work / "frames")
     artifacts = [_artifact("video", video, probe), _artifact("caption", srt)]
     return {
@@ -439,8 +553,13 @@ def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         captions = _timed_captions(fx["captions"], seconds)
         video = work / f"{stem}-{planned}s.mp4"
         srt = work / f"{stem}-{planned}s.srt"
-        write_srt(srt, captions)
-        artifacts.append(_artifact("caption", srt, {"variant_seconds": planned}))
+        captions, dialogue, extras = _merge_talking_plan(
+            session,
+            seconds=seconds,
+            fallback_lines=list(fx["captions"]),
+            default_captions=captions,
+            characters=fx["characters"],
+        )
         probe = assemble_talking_clip(
             work=work / f"encode-{planned}",
             output=video,
@@ -451,12 +570,14 @@ def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
             title=fx["title"],
             characters=fx["characters"],
             captions=captions,
-            dialogue=list(fx["captions"]),
+            dialogue=dialogue,
             cta=fx["cta"],
             mood="bright",
             genre="cinematic",
-            **_clip_imported_kwargs(session),
+            **extras,
         )
+        write_srt(srt, _cues_from_encoded(probe, captions))
+        artifacts.append(_artifact("caption", srt, {"variant_seconds": planned}))
         artifacts.append(_artifact("video", video, probe))
         if planned == fx["seconds_variants"][0]:
             evidence = motion_probe_frames(video, [0.15, max(0.4, seconds / 2), max(0.5, seconds - 0.12)], work / "frames")
@@ -487,13 +608,22 @@ def _render_commercial(work: Path, session: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
-    fx = _session_fixture("childrens_story", session)
-    video = work / "A03-pip-paper-moon.mp4"
+def _render_educational_cartoon(work: Path, session: dict[str, Any]) -> dict[str, Any]:
+    from app.core.nova.creative_studio.director_motion import attributed_dialogue
+
+    fx = _session_fixture("educational_cartoon", session)
+    stem = str(fx.get("file_stem") or "B01-harbor-tide-lesson")
+    video = work / f"{stem}.mp4"
     seconds = _test_seconds(fx["seconds"])
-    lines = list(fx["captions"] or ["Pip folded a paper moon and set it on the hill."])
+    lines = attributed_dialogue(list(fx["captions"]), list(fx["characters"]))
     captions = _timed_captions(lines, seconds)
-    write_srt(work / "A03-pip-paper-moon.srt", captions)
+    captions, dialogue, extras = _merge_talking_plan(
+        session,
+        seconds=seconds,
+        fallback_lines=lines,
+        default_captions=captions,
+        characters=fx["characters"],
+    )
     probe = assemble_talking_clip(
         work=work / "encode",
         output=video,
@@ -504,11 +634,79 @@ def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         title=fx["title"],
         characters=fx["characters"],
         captions=captions,
-        dialogue=list(fx["captions"]),
+        dialogue=dialogue,
         mood="warm",
         genre="instrumental",
-        **_clip_imported_kwargs(session),
+        **extras,
     )
+    write_srt(work / f"{stem}.srt", _cues_from_encoded(probe, captions))
+    evidence = motion_probe_frames(video, [0.2, max(0.6, seconds / 2), max(0.8, seconds - 0.12)], work / "frames")
+    sfx = work / f"{stem}-buoy.wav"
+    write_score_wav(sfx, seconds=min(1.0, seconds), mood="bright", genre="instrumental")
+    return {
+        "ok": True,
+        "message": (
+            "Fictional six-character educational cartoon assembled with size-aware staging, "
+            "speaker-matched captions, and local synthetic narration when espeak-ng is present. "
+            "Not a 90-second finished production when shortened by the test cap. "
+            "Not photoreal. Not phoneme-accurate lip sync. Not Magical Forest. Not Kids Letters. "
+            "Original instrumental SFX only; not singing."
+        ),
+        "acceptance_id": "B01",
+        "artifacts": [
+            _artifact("video", video, probe),
+            _artifact("caption", work / f"{stem}.srt"),
+            _artifact("sfx", sfx, {"original": True, "singing": False, "voice_kind": "instrumental_only"}),
+        ],
+        "quality": {
+            "duration_target": fx["seconds"],
+            "cast_count": len(fx["characters"]),
+            "speaker_matched_captions": True,
+            "genuine_photoreal_motion": False,
+            "lip_sync": False,
+            "phoneme_accurate": False,
+            "voice_kind": probe.get("voice_kind"),
+            "missing_capability": probe.get("missing_capability"),
+            "render_mode": probe.get("render_mode") or "illustrated_puppet_keyframes",
+            "quality_class": probe.get("quality_class") or "draft_placeholder",
+            "motion_probe": evidence,
+            "human_av_review": "NOT_RUN",
+            "owner_acceptance": "NOT_RUN",
+        },
+    }
+
+
+def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
+    fx = _session_fixture("childrens_story", session)
+    video = work / "A03-pip-paper-moon.mp4"
+    seconds = _test_seconds(fx["seconds"])
+    from app.core.nova.creative_studio.director_motion import attributed_dialogue
+
+    lines = attributed_dialogue(list(fx["captions"] or ["Pip Quill: I folded a paper moon and set it on the hill."]), list(fx["characters"]))
+    captions = _timed_captions(lines, seconds)
+    captions, dialogue, extras = _merge_talking_plan(
+        session,
+        seconds=seconds,
+        fallback_lines=lines,
+        default_captions=captions,
+        characters=fx["characters"],
+    )
+    probe = assemble_talking_clip(
+        work=work / "encode",
+        output=video,
+        seconds=seconds,
+        width=fx["width"],
+        height=fx["height"],
+        palette=fx["palette"],
+        title=fx["title"],
+        characters=fx["characters"],
+        captions=captions,
+        dialogue=dialogue,
+        mood="warm",
+        genre="instrumental",
+        **extras,
+    )
+    write_srt(work / "A03-pip-paper-moon.srt", _cues_from_encoded(probe, captions))
     evidence = motion_probe_frames(video, [0.2, max(0.6, seconds / 2), max(0.8, seconds - 0.12)], work / "frames")
     return {
         "ok": True,
@@ -930,7 +1128,7 @@ def _render_package(work: Path, session: dict[str, Any]) -> dict[str, Any]:
 
 
 def run_acceptance_suite(root: Path, owner_id: str, *, longform_seconds: float = 12.0) -> dict[str, Any]:
-    """Create isolated synthetic sessions and render all eight categories."""
+    """Create isolated synthetic sessions and render every registered fixture category."""
     from app.core.nova.creative_studio.director import CreativeDirector
 
     director = CreativeDirector()
