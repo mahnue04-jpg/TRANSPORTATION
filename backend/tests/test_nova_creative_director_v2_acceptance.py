@@ -204,6 +204,49 @@ def test_longform_chapter_srt_matches_spoken_dialogue(tmp_path):
 
 
 @pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
+def test_longform_rebuilds_when_caption_schema_is_stale(tmp_path):
+    import json
+
+    work = tmp_path / "longform-schema"
+    first = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    chapter = Path(first["manifest"]["chapters"][0]["path"])
+    srt = chapter.with_suffix(".srt")
+    stamp = chapter.stat().st_mtime
+    manifest_path = work / "longform-manifest.json"
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    old_key = dict(payload["plan_key"])
+    old_key.pop("caption_schema", None)
+    payload["plan_key"] = old_key
+    for row in payload.get("chapters") or []:
+        if isinstance(row.get("plan_key"), dict):
+            row["plan_key"] = dict(row["plan_key"])
+            row["plan_key"].pop("caption_schema", None)
+    manifest_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+    srt.write_text(
+        "1\n00:00:00,000 --> 00:00:02,000\nThe Lantern Cartographers — Chapter 1\n",
+        encoding="utf-8",
+    )
+    rebuilt = render_or_resume_longform(
+        work,
+        title="The Lantern Cartographers",
+        total_seconds=4,
+        chapter_count=2,
+        resume=True,
+    )
+    assert rebuilt["ok"] is True
+    assert chapter.stat().st_mtime != stamp
+    text = srt.read_text(encoding="utf-8")
+    assert "traces the lantern map" in text
+    assert "The Lantern Cartographers — Chapter 1" not in text.split("\n\n")[0].split("\n", 2)[-1]
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg required for segmented long-form")
 def test_longform_rebuilds_when_title_changes(tmp_path):
     work = tmp_path / "longform-title"
     first = render_or_resume_longform(

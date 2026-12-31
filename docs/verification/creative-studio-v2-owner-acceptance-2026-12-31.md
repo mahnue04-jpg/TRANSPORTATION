@@ -335,7 +335,7 @@ Protected-title guards: Magical Forest Adventure **true**, AMICOR Kids Letters C
 
 ### 14.3 Quality fix implemented (short preview only)
 
-Longform now writes chapter SRT from the same attributed spoken cues used for burned captions and local speech (`chapter_spoken_cues`). The existing 1800.128s file still has the old title-only SRT; it was not rebuilt. An 8-second two-chapter fictional preview in tests proves SRT contains `Wren Solace:` / `Bram Kite:` dialogue rather than title-only cues.
+Longform now writes chapter SRT from the same attributed spoken cues used for burned captions and local speech (`chapter_spoken_cues`). Resume includes `caption_schema=spoken_attributed_v1` in `plan_key`, so a verified chapter with title-only SRT is rebuilt instead of reused. The existing 1800.128s file still has the old title-only SRT; it was not rebuilt. An 8-second two-chapter fictional preview in tests proves SRT contains `Wren Solace:` / `Bram Kite:` dialogue rather than title-only cues.
 
 ### 14.4 Owner playback checklist (actual 90s pilot and 30-minute fixture)
 

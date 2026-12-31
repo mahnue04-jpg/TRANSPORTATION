@@ -26,6 +26,7 @@ from app.core.nova.creative_studio.director_motion import (
 )
 from app.core.nova.creative_studio.director_protect import assert_fixture_is_original, assert_not_protected
 
+CAPTION_SCHEMA = "spoken_attributed_v1"
 CHAPTER_PALETTES = (
     ((34, 74, 92), (120, 84, 48)),
     ((48, 92, 74), (92, 64, 40)),
@@ -154,6 +155,7 @@ def render_or_resume_longform(
         "width": int(width),
         "height": int(height),
         "characters": _character_fingerprint(characters),
+        "caption_schema": CAPTION_SCHEMA,
     }
     manifest = load_manifest(work) if resume else {
         "schema": "amicor_director_longform_v1",
