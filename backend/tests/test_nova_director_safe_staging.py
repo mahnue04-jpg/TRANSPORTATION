@@ -113,6 +113,16 @@ def test_lowercase_cast_prefix_does_not_duplicate_speaker():
     assert timed[0][2].casefold().count("pip quill:") == 1
 
 
+def test_casefold_prefix_does_not_slice_by_original_length():
+    from app.core.nova.creative_studio.director_motion import format_spoken_caption
+
+    street = [{"name": "Lina Straße", "color": (120, 160, 88)}]
+    speaker, line = parse_spoken_caption("LINA STRASSE: The last red buoy.", street)
+    assert speaker == "Lina Straße"
+    assert line == "The last red buoy."
+    assert format_spoken_caption("Lina Straße", "LINA STRASSE: The last red buoy.") == "Lina Straße: The last red buoy."
+
+
 def test_particle_and_accented_names_stay_attributed():
     assert parse_spoken_caption("Jean de la Roche: The lamp is lit.") == (
         "Jean de la Roche",
@@ -131,6 +141,10 @@ def test_instructional_colon_is_not_treated_as_a_speaker():
         None,
         "Note: six buoys mark the harbor path.",
     )
+    heading = "End of the Lesson: six buoys remain."
+    assert parse_spoken_caption(heading) == (None, heading)
+    assert parse_spoken_caption("Time:10:30") == (None, "Time:10:30")
+    assert parse_spoken_caption("HTTP://example.com") == (None, "HTTP://example.com")
     rows = attributed_dialogue([raw], SIX)
     assert rows[0].startswith("Mira Quill:")
     assert "one, then two" in rows[0]

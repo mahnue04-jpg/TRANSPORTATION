@@ -233,5 +233,8 @@ PR #757 Bugbot on `da24a370` found five issues. Autofix was **not** used (spend 
 | Medium | Instructional `Count with me:` / `Note:` prefixes were treated as speakers | Speaker parse requires a proper name (particles/accents allowed) or a known cast prefix |
 | Medium | Story previews could burn `Pip Quill: pip quill:` | `format_spoken_caption` strips a duplicate prefix; story dialogue uses attributed lines; timed cues receive the cast |
 | Medium | Names with particles/accents were reassigned | Parse keeps `Jean de la Roche` / `María José` as speakers |
+| Medium | `End of the Lesson:` was accepted as a speaker | Instructional words are rejected anywhere in the prefix, not only first |
+| Low | `Time:10:30` / `HTTP://` parsed as speakers | Non-cast speakers require `: ` |
+| Low | Casefold prefix slicing could corrupt `Straße` | Remainder uses original indices, not `len(name)` |
 
 Regression tests: path-traversal rollback, unauthorized rollback, long speaker names, instructional colons, overlay clamp on short CTA frames, commercial+lesson category, voice_kind on imported still, heads vs painted title bar.

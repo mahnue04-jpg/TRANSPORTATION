@@ -37,7 +37,31 @@ MOTION_VISIBLE_CAST = 6
 MIN_CAST_BAND = 36
 _DEFAULT_CAST = [{"name": "Cast", "color": (80, 120, 160)}]
 _NOT_SPEAKER_PREFIXES = frozenset(
-    {"note", "tip", "warning", "hint", "remember", "try", "step", "scene", "shot", "chapter", "act", "count", "rule", "lesson"}
+    {
+        "note",
+        "tip",
+        "warning",
+        "hint",
+        "remember",
+        "try",
+        "step",
+        "scene",
+        "shot",
+        "chapter",
+        "act",
+        "count",
+        "rule",
+        "lesson",
+        "end",
+        "start",
+        "intro",
+        "outro",
+        "title",
+        "credits",
+        "time",
+        "http",
+        "https",
+    }
 )
 _NAME_PARTICLES = frozenset(
     {"de", "da", "van", "von", "der", "den", "di", "del", "della", "of", "the", "y", "la", "le", "du", "st", "saint", "bin", "ibn", "al"}
@@ -188,6 +212,23 @@ def extras_overlay_text(extras: int, *, width: int) -> str:
     return f"+{extras} more planned, not dropped"
 
 
+def _remainder_after_folded_prefix(text: str, prefix: str) -> str | None:
+    """Drop a case-insensitive `prefix:` using original-string indices."""
+    source = str(text or "")
+    needle = str(prefix or "").casefold() + ":"
+    folded = source.casefold()
+    if not needle or not folded.startswith(needle):
+        return None
+    origin = 0
+    consumed = 0
+    while origin < len(source) and consumed < len(needle):
+        consumed += len(source[origin].casefold())
+        origin += 1
+    if consumed != len(needle):
+        return None
+    return source[origin:].lstrip(" :")
+
+
 def _speaker_from_cast_prefix(raw: str, characters: list[dict[str, Any]] | None) -> tuple[str | None, str]:
     """Match a known cast name even when it is longer than the regex allows."""
     text = " ".join(str(raw or "").split())
@@ -196,22 +237,18 @@ def _speaker_from_cast_prefix(raw: str, characters: list[dict[str, Any]] | None)
         name = " ".join(str(character.get("name") or "").split())
         if not name:
             continue
-        if text.casefold().startswith(name.casefold() + ":"):
-            rest = text[len(name) :].lstrip(" :")
-            if rest and (best is None or len(name) > len(best[0])):
-                best = (name, rest)
+        rest = _remainder_after_folded_prefix(text, name)
+        if rest and (best is None or len(name) > len(best[0])):
+            best = (name, rest)
     if best:
         return best
     return None, text
 
 
 def _looks_like_person_name(prefix: str) -> bool:
-    """Accept proper names, including particles and accents. Reject 'Count with me'."""
+    """Accept proper names, including particles and accents. Reject headings."""
     words = [part for part in re.split(r"[\s.]+", str(prefix or "").strip()) if part]
     if not words or len(words) > 8:
-        return False
-    first = words[0].strip("'-").casefold()
-    if first in _NOT_SPEAKER_PREFIXES:
         return False
     name_words = 0
     for word in words:
@@ -221,6 +258,8 @@ def _looks_like_person_name(prefix: str) -> bool:
         folded = core.casefold()
         if folded in _NAME_PARTICLES:
             continue
+        if folded in _NOT_SPEAKER_PREFIXES:
+            return False
         if core[0].isupper():
             name_words += 1
             continue
@@ -234,11 +273,11 @@ def parse_spoken_caption(text: str, characters: list[dict[str, Any]] | None = No
     named, rest = _speaker_from_cast_prefix(raw, characters)
     if named:
         return named, rest
-    if ":" not in raw:
+    marker = raw.find(": ")
+    if marker < 1:
         return None, raw
-    prefix, remainder = raw.split(":", 1)
-    speaker = prefix.strip()
-    line = remainder.strip()
+    speaker = raw[:marker].strip()
+    line = raw[marker + 2 :].strip()
     if not speaker or not line:
         return None, raw
     if _looks_like_person_name(speaker):
@@ -260,8 +299,9 @@ def format_spoken_caption(speaker: str | None, line: str) -> str:
     spoken = " ".join(str(line or "").split())
     name = " ".join(str(speaker or "").split())
     if name and spoken:
-        if spoken.casefold().startswith(name.casefold() + ":"):
-            spoken = spoken[len(name) :].lstrip(" :")
+        remainder = _remainder_after_folded_prefix(spoken, name)
+        if remainder is not None:
+            spoken = remainder
         if spoken:
             return f"{name}: {spoken}"
         return name
