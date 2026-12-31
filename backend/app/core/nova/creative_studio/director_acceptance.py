@@ -623,7 +623,7 @@ def _render_story(work: Path, session: dict[str, Any]) -> dict[str, Any]:
         title=fx["title"],
         characters=fx["characters"],
         captions=captions,
-        dialogue=list(fx["captions"]),
+        dialogue=lines,
         mood="warm",
         genre="instrumental",
         **_clip_imported_kwargs(session),

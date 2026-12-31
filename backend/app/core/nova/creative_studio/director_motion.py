@@ -36,10 +36,11 @@ from app.core.nova.creative_studio.director_protect import assert_fixture_is_ori
 MOTION_VISIBLE_CAST = 6
 MIN_CAST_BAND = 36
 _DEFAULT_CAST = [{"name": "Cast", "color": (80, 120, 160)}]
-# Proper names only: each word capitalized. Rejects "Count with me: …".
-_SPEAKER_CAPTION_RE = re.compile(r"^([A-Z][A-Za-z0-9'-]*(?:[ .]+[A-Z][A-Za-z0-9'-]*){0,4}):\s+(.+)$")
 _NOT_SPEAKER_PREFIXES = frozenset(
     {"note", "tip", "warning", "hint", "remember", "try", "step", "scene", "shot", "chapter", "act", "count", "rule", "lesson"}
+)
+_NAME_PARTICLES = frozenset(
+    {"de", "da", "van", "von", "der", "den", "di", "del", "della", "of", "the", "y", "la", "le", "du", "st", "saint", "bin", "ibn", "al"}
 )
 
 
@@ -131,6 +132,7 @@ def timed_speech_cues(
     captions: list[tuple[float, float, str]],
     dialogue: list[str],
     seconds: float,
+    characters: list[dict[str, Any]] | None = None,
 ) -> list[tuple[float, float, str]]:
     """Prefer spoken dialogue on the caption/scene clock when both are present.
 
@@ -159,8 +161,8 @@ def timed_speech_cues(
     if spoken and caption_rows and len(spoken) == len(caption_rows):
         aligned: list[tuple[float, float, str]] = []
         for (start, end, caption), line in zip(caption_rows, spoken):
-            cap_speaker, cap_line = parse_spoken_caption(caption)
-            line_speaker, spoken_line = parse_spoken_caption(line)
+            cap_speaker, cap_line = parse_spoken_caption(caption, characters)
+            line_speaker, spoken_line = parse_spoken_caption(line, characters)
             speaker = line_speaker or cap_speaker
             text = spoken_line or cap_line or str(line).strip()
             aligned.append((start, end, format_spoken_caption(speaker, text)))
@@ -171,7 +173,7 @@ def timed_speech_cues(
         for index, line in enumerate(spoken):
             start = index * width
             end = duration if index == len(spoken) - 1 else (index + 1) * width
-            speaker, spoken_line = parse_spoken_caption(line)
+            speaker, spoken_line = parse_spoken_caption(line, characters)
             rows.append((start, end, format_spoken_caption(speaker, spoken_line or line)))
         return rows
     return caption_rows
@@ -203,21 +205,45 @@ def _speaker_from_cast_prefix(raw: str, characters: list[dict[str, Any]] | None)
     return None, text
 
 
+def _looks_like_person_name(prefix: str) -> bool:
+    """Accept proper names, including particles and accents. Reject 'Count with me'."""
+    words = [part for part in re.split(r"[\s.]+", str(prefix or "").strip()) if part]
+    if not words or len(words) > 8:
+        return False
+    first = words[0].strip("'-").casefold()
+    if first in _NOT_SPEAKER_PREFIXES:
+        return False
+    name_words = 0
+    for word in words:
+        core = word.strip("'-")
+        if not core or not core[0].isalpha():
+            return False
+        folded = core.casefold()
+        if folded in _NAME_PARTICLES:
+            continue
+        if core[0].isupper():
+            name_words += 1
+            continue
+        return False
+    return name_words >= 1
+
+
 def parse_spoken_caption(text: str, characters: list[dict[str, Any]] | None = None) -> tuple[str | None, str]:
     """Split 'Name: line' captions. Instructional colons stay unattributed."""
     raw = " ".join(str(text or "").split())
     named, rest = _speaker_from_cast_prefix(raw, characters)
     if named:
         return named, rest
-    match = _SPEAKER_CAPTION_RE.match(raw)
-    if not match:
+    if ":" not in raw:
         return None, raw
-    speaker = match.group(1).strip()
-    line = match.group(2).strip()
-    first = speaker.split()[0].casefold() if speaker else ""
-    if first in _NOT_SPEAKER_PREFIXES:
+    prefix, remainder = raw.split(":", 1)
+    speaker = prefix.strip()
+    line = remainder.strip()
+    if not speaker or not line:
         return None, raw
-    return speaker, line
+    if _looks_like_person_name(speaker):
+        return speaker[:80], line
+    return None, raw
 
 
 def voice_kind_label(speech: dict[str, Any] | None) -> str:
@@ -234,7 +260,11 @@ def format_spoken_caption(speaker: str | None, line: str) -> str:
     spoken = " ".join(str(line or "").split())
     name = " ".join(str(speaker or "").split())
     if name and spoken:
-        return f"{name}: {spoken}"
+        if spoken.casefold().startswith(name.casefold() + ":"):
+            spoken = spoken[len(name) :].lstrip(" :")
+        if spoken:
+            return f"{name}: {spoken}"
+        return name
     return spoken or name
 
 
@@ -1387,7 +1417,7 @@ def assemble_talking_clip(
         score = ensure_pcm_wav(imported_audio, work / "imported-score.wav")
     else:
         write_score_wav(score, seconds=seconds, mood=mood, genre=genre)
-    timed = timed_speech_cues(list(captions or []), list(dialogue or []), seconds)
+    timed = timed_speech_cues(list(captions or []), list(dialogue or []), seconds, characters=characters)
     speech = {"ok": False}
     if imported_narration is not None and imported_narration.is_file():
         narration = ensure_pcm_wav(imported_narration, work / "imported-narration.wav")

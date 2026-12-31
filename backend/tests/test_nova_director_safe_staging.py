@@ -105,6 +105,25 @@ def test_long_speaker_name_is_not_reassigned_to_another_cast_member():
     assert speaker_index_for_caption(caption, cast) == 0
 
 
+def test_lowercase_cast_prefix_does_not_duplicate_speaker():
+    pip = [{"name": "Pip Quill", "color": (216, 140, 88)}]
+    captions = [(0.0, 1.0, "Pip Quill: I folded a paper moon.")]
+    timed = timed_speech_cues(captions, ["pip quill: I folded a paper moon."], 1.0, characters=pip)
+    assert timed[0][2] == "Pip Quill: I folded a paper moon."
+    assert timed[0][2].casefold().count("pip quill:") == 1
+
+
+def test_particle_and_accented_names_stay_attributed():
+    assert parse_spoken_caption("Jean de la Roche: The lamp is lit.") == (
+        "Jean de la Roche",
+        "The lamp is lit.",
+    )
+    assert parse_spoken_caption("María José: Hola.")[0] == "María José"
+    rows = attributed_dialogue(["Jean de la Roche: The lamp is lit."], SIX)
+    assert rows[0].startswith("Jean de la Roche:")
+    assert "Mira Quill:" not in rows[0]
+
+
 def test_instructional_colon_is_not_treated_as_a_speaker():
     raw = "Count with me: one, then two."
     assert parse_spoken_caption(raw) == (None, raw)
