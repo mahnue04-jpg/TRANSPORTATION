@@ -1599,17 +1599,17 @@ class CreativeDirector:
             overlay_shot_edits,
             production_scenes,
             scene_pause_map,
+            scene_spoken_lines,
         )
 
         plan = session.get("plan") or {}
         characters = list(plan.get("characters") or [])
         duration = float(plan.get("duration_seconds") or 30)
         title = str(plan.get("title") or session.get("title") or session.get("prompt") or "Harbor Tide")
-        if not any(str(row.get("dialogue") or "").strip() for row in plan.get("scenes") or []):
+        if not scene_spoken_lines(plan.get("scenes") or []):
             plan["scenes"] = production_scenes(characters, duration=duration, title=title)
         scenes = plan.get("scenes") or []
-        dialogue = [str(row.get("dialogue") or row.get("description") or "").strip() for row in scenes]
-        dialogue = [line for line in dialogue if line] or attributed_story_lines(characters, title=title)
+        dialogue = scene_spoken_lines(scenes) or attributed_story_lines(characters, title=title)
         timed = insert_reaction_pauses(
             timed_speech_cues([], dialogue, duration, characters=characters),
             after=scene_pause_map(scenes),

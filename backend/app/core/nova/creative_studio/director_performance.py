@@ -99,23 +99,32 @@ def insert_reaction_pauses(
     extra = after or {}
     rows: list[tuple[float, float, str]] = []
     spoken_index = 0
+    last = len(captions) - 1
     for index, (start, end, text) in enumerate(captions):
         start_f = float(start)
         end_f = max(start_f + 0.05, float(end))
         span = end_f - start_f
-        if not str(text or "").strip() or index >= len(captions) - 1 or span < 0.55:
+        spoken = str(text or "").strip()
+        if not spoken:
             rows.append((start_f, end_f, str(text)))
-            if str(text or "").strip():
-                spoken_index += 1
             continue
         spoken_index += 1
-        wanted = float(extra.get(spoken_index, default))
+        requested = extra.get(spoken_index)
+        if index == last:
+            wanted = None if requested is None else float(requested)
+        elif span < 0.55 and requested is None:
+            wanted = None
+        else:
+            wanted = float(requested) if requested is not None else default
+        if wanted is None:
+            rows.append((start_f, end_f, spoken))
+            continue
         hold = min(max(0.15, wanted), span * 0.4)
         spoken_end = end_f - hold
         if spoken_end <= start_f + 0.12:
-            rows.append((start_f, end_f, str(text)))
+            rows.append((start_f, end_f, spoken))
             continue
-        rows.append((start_f, spoken_end, str(text)))
+        rows.append((start_f, spoken_end, spoken))
         rows.append((spoken_end, end_f, ""))
     return rows
 
@@ -205,7 +214,11 @@ def build_shot_plan(
         spoken = [(index * width, duration if index == count - 1 else (index + 1) * width, "") for index in range(count)]
     env_names = list(ENVIRONMENTS)
     shots: list[dict[str, Any]] = []
+    scene_index = 0
     for index, (start, end, text) in enumerate(spoken):
+        hold = not bool(text)
+        if text:
+            scene_index += 1
         speaker, line = _split_caption(text) if text else (None, "")
         speaker_index = None
         if speaker:
@@ -235,6 +248,8 @@ def build_shot_plan(
         shots.append(
             {
                 "index": index + 1,
+                "scene_index": scene_index or 1,
+                "hold": hold,
                 "start": round(start, 3),
                 "end": round(end, 3),
                 "kind": kind,
@@ -269,21 +284,46 @@ def shot_at(shots: list[dict[str, Any]], t: float) -> dict[str, Any] | None:
     return last if last is not None else (shots[0] if shots else None)
 
 
+def _shot_edit_key(row: dict[str, Any]) -> tuple[str, int | str, bool] | None:
+    scene = int(row.get("scene_index") or 0)
+    hold = bool(row.get("hold")) or not str(row.get("caption") or "").strip()
+    if scene:
+        return ("scene", scene, hold)
+    caption = str(row.get("caption") or "").strip()
+    if caption:
+        return ("caption", caption.casefold(), False)
+    return None
+
+
 def overlay_shot_edits(stored: list[dict[str, Any]] | None, generated: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Keep user shot-kind/camera edits on a rebuilt caption clock."""
-    by_index = {int(row.get("index") or 0): row for row in stored or []}
+    """Keep user shot-kind/camera edits on spoken scene identity, not raw shot index."""
+    by_key: dict[tuple[str, int | str, bool], dict[str, Any]] = {}
+    for row in stored or []:
+        key = _shot_edit_key(row)
+        if key:
+            by_key[key] = row
     merged: list[dict[str, Any]] = []
     for row in generated:
-        edit = by_index.get(int(row.get("index") or 0))
+        key = _shot_edit_key(row)
+        edit = by_key.get(key) if key else None
         if not edit:
             merged.append(row)
             continue
         updated = dict(row)
-        for key in ("kind", "environment", "action", "camera", "story_beat", "mix_cue"):
-            if edit.get(key):
-                updated[key] = edit[key]
+        for field in ("kind", "environment", "action", "camera", "story_beat", "mix_cue"):
+            if edit.get(field):
+                updated[field] = edit[field]
         merged.append(updated)
     return merged
+
+
+def scene_spoken_lines(scenes: list[dict[str, Any]] | None) -> list[str]:
+    lines: list[str] = []
+    for row in scenes or []:
+        text = str(row.get("dialogue") or row.get("description") or "").strip()
+        if text:
+            lines.append(text)
+    return lines
 
 
 def scene_pause_map(scenes: list[dict[str, Any]] | None) -> dict[int, float]:

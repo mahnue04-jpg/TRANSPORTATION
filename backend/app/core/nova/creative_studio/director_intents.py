@@ -120,7 +120,9 @@ def apply_plain_language(session: dict[str, Any], user_text: str) -> dict[str, A
                 row["camera"] = kind
                 break
         for shot in plan.get("shots") or []:
-            if int(shot.get("index") or 0) == index:
+            scene = int(shot.get("scene_index") or 0)
+            hold = bool(shot.get("hold")) or not str(shot.get("caption") or "").strip()
+            if scene == index and not hold:
                 shot["kind"] = kind
         applied.append("set_shot_kind")
         notes.append(f"Scene {index} is now a {kind} shot.")

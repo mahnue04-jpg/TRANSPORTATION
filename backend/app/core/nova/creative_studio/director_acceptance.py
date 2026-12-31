@@ -440,11 +440,11 @@ def _cues_from_encoded(encoded: dict[str, Any], fallback: list[tuple[float, floa
 
 
 def _plan_preview_kwargs(session: dict[str, Any], *, seconds: float, fallback_lines: list[str], characters: list[dict[str, Any]]) -> dict[str, Any]:
-    from app.core.nova.creative_studio.director_performance import scene_pause_map
+    from app.core.nova.creative_studio.director_performance import scene_pause_map, scene_spoken_lines
 
     plan = session.get("plan") or {}
     scenes = list(plan.get("scenes") or [])
-    dialogue = [str(row.get("dialogue") or "").strip() for row in scenes if str(row.get("dialogue") or "").strip()]
+    dialogue = scene_spoken_lines(scenes)
     cues = plan.get("spoken_cues") or []
     kwargs: dict[str, Any] = {}
     if plan.get("shots"):

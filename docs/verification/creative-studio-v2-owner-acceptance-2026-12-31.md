@@ -456,3 +456,5 @@ PR #757 Bugbot filed 10 encode-path issues on the quality-pass commit. Autofix w
 | `capture_intent` rewound next_action | Only advances from empty/choose/update_plan; chat intent uses `_bump_plan(reroute=False)` |
 
 Targeted tests in `test_nova_director_performance.py`: **13 passed**. No seven-suite rerun. No 1800s rerender. Human A/V and owner cinematic acceptance remain **NOT_RUN**. Live AI / singing / true lip sync remain **BLOCKED**.
+
+Bugbot on `82ec843c` found four follow-on mismatches. Fixed without Autofix: scene kind edits and overlay now key on `scene_index` + spoken/hold identity (not raw shot index); a requested pause after the last scene is inserted; preview speaks `dialogue` or `description` like the storyboard. Tests: **15 passed**.

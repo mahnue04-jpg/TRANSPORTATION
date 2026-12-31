@@ -235,9 +235,10 @@ def test_storyboard_invalidates_stale_approvals_and_overlay_keeps_kind():
     assert not any(row.get("valid") for row in after.get("approvals") or [])
     assert after["plan_version"] > before["plan_version"]
     generated = (board.get("plan") or {}).get("shots") or []
-    stored = [{"index": generated[1]["index"], "kind": "close"}]
+    spoken = next(row for row in generated if str(row.get("caption") or "").strip())
+    stored = [{"scene_index": spoken["scene_index"], "kind": "close", "caption": spoken["caption"]}]
     merged = overlay_shot_edits(stored, generated)
-    hit = next(row for row in merged if row["index"] == generated[1]["index"])
+    hit = next(row for row in merged if row["scene_index"] == spoken["scene_index"] and str(row.get("caption") or "").strip())
     assert hit["kind"] == "close"
 
 
@@ -275,3 +276,57 @@ def test_per_scene_pause_map_and_capture_intent_does_not_rewind():
     preview = _plan_preview_kwargs(boarded, seconds=12.0, fallback_lines=["stale fixture"], characters=SIX)
     assert preview["shot_plan"]
     assert preview["dialogue"][0] != "stale fixture"
+
+
+def test_scene_kind_targets_spoken_shot_not_pause_index():
+    captions = insert_reaction_pauses(
+        [(0.0, 2.0, "Mira Quill: The first buoy is new."), (2.0, 4.0, "Theo Reed: Count it once.")],
+        pause=0.7,
+    )
+    shots = build_shot_plan(captions=captions, characters=SIX, duration=4.0, title="Harbor Tide Lesson")
+    assert shots[0]["scene_index"] == 1 and str(shots[0]["caption"]).strip()
+    assert shots[1]["scene_index"] == 1 and not str(shots[1]["caption"]).strip()
+    spoken_two = next(row for row in shots if row["scene_index"] == 2 and str(row.get("caption") or "").strip())
+    stored = [{"index": 2, "scene_index": 2, "kind": "close", "caption": spoken_two["caption"]}]
+    merged = overlay_shot_edits(stored, shots)
+    hold = next(row for row in merged if row["scene_index"] == 1 and not str(row.get("caption") or "").strip())
+    spoken = next(row for row in merged if row["scene_index"] == 2 and str(row.get("caption") or "").strip())
+    assert hold["kind"] == "reaction"
+    assert spoken["kind"] == "close"
+    director = CreativeDirector()
+    session = director.create_session("owner-a", category="educational_cartoon", prompt="Harbor Tide Lesson")
+    sid = session["id"]
+    director.apply_action("owner-a", sid, "update_plan", {"title": "Harbor Tide Lesson", "characters": SIX})
+    director.apply_action("owner-a", sid, "generate_storyboard", {})
+    revised = director.message("owner-a", sid, "Make scene 2 a close shot")
+    plan = revised.get("plan") or {}
+    spoken_hits = [row for row in plan.get("shots") or [] if int(row.get("scene_index") or 0) == 2 and str(row.get("caption") or "").strip()]
+    holds = [row for row in plan.get("shots") or [] if int(row.get("scene_index") or 0) == 1 and not str(row.get("caption") or "").strip()]
+    assert spoken_hits and spoken_hits[0]["kind"] == "close"
+    assert not holds or holds[0]["kind"] != "close"
+
+
+def test_final_scene_pause_and_description_only_preview_lines():
+    from app.core.nova.creative_studio.director_acceptance import _plan_preview_kwargs
+    from app.core.nova.creative_studio.director_performance import scene_spoken_lines
+
+    paused = insert_reaction_pauses(
+        [(0.0, 2.0, "Mira Quill: One."), (2.0, 4.0, "Theo Reed: Two.")],
+        after={2: 0.8},
+    )
+    assert paused[-1][2] == ""
+    assert paused[-2][2] == "Theo Reed: Two."
+    for start, end, _text in paused:
+        assert end >= start
+    scenes = [
+        {"index": 1, "dialogue": "Mira Quill: Spoken."},
+        {"index": 2, "description": "Theo Reed: Count the fog gap."},
+    ]
+    assert scene_spoken_lines(scenes) == ["Mira Quill: Spoken.", "Theo Reed: Count the fog gap."]
+    preview = _plan_preview_kwargs(
+        {"plan": {"scenes": scenes}},
+        seconds=8.0,
+        fallback_lines=["stale fixture"],
+        characters=SIX,
+    )
+    assert preview["dialogue"] == ["Mira Quill: Spoken.", "Theo Reed: Count the fog gap."]
