@@ -460,3 +460,5 @@ Targeted tests in `test_nova_director_performance.py`: **13 passed**. No seven-s
 Bugbot on `82ec843c` found four follow-on mismatches. Fixed without Autofix: scene kind edits and overlay now key on `scene_index` + spoken/hold identity (not raw shot index); a requested pause after the last scene is inserted; preview speaks `dialogue` or `description` like the storyboard. Tests: **15 passed**.
 
 Bugbot on `76b875ab`: `_empty_plan` placeholder descriptions (`Original planned beat N for …`) are no longer treated as spoken lines, so storyboard still fills attributed dialogue. Real description-only scenes remain spoken. Tests: **16 passed**.
+
+Bugbot on `d0ea064b`: first storyboard hydrates placeholder beats **in place** (`hydrate_placeholder_scenes`) so pre-storyboard pauses/camera/durations and partial revises survive, and 3-scene categories stay 3 scenes. Tests: **17 passed**.

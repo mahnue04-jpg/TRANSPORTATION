@@ -17,9 +17,11 @@ from app.core.nova.creative_studio.director_performance import (
     grounded_walk,
     insert_reaction_pauses,
     mouth_from_word_timing as timing_mouth,
+    hydrate_placeholder_scenes,
     overlay_shot_edits,
     production_scenes,
     scene_pause_map,
+    scene_spoken_lines,
     shot_at,
 )
 from app.core.nova.creative_studio.store import reset_store_for_tests
@@ -350,3 +352,45 @@ def test_empty_plan_placeholders_do_not_replace_storyboard_dialogue():
     assert "Original planned beat" not in spoken
     assert "Mira Quill" in spoken
     assert "channel marks" in spoken
+
+
+def test_storyboard_hydrates_placeholders_without_dropping_edits_or_expanding():
+    scenes = [
+        {
+            "index": 1,
+            "dialogue": "",
+            "description": "Original planned beat 1 for Harbor Lamp Co.",
+            "reaction_pause": 0.8,
+            "duration_seconds": 4.0,
+            "camera": "close",
+        },
+        {"index": 2, "dialogue": "Mira Quill: Keep this harbor line.", "description": "keep"},
+        {"index": 3, "dialogue": "", "description": "Original planned beat 3 for Harbor Lamp Co."},
+    ]
+    filled = hydrate_placeholder_scenes(scenes, SIX, duration=12, title="Harbor Tide Lesson")
+    assert len(filled) == 3
+    assert filled[0]["reaction_pause"] == 0.8
+    assert filled[0]["camera"] == "close"
+    assert filled[0]["duration_seconds"] == 4.0
+    assert "Original planned beat" not in (filled[0].get("dialogue") or "")
+    assert filled[1]["dialogue"] == "Mira Quill: Keep this harbor line."
+    assert "Original planned beat" not in (filled[2].get("dialogue") or "")
+    director = CreativeDirector()
+    session = director.create_session(
+        "owner-a",
+        category="social_media_video",
+        prompt="Harbor Lamp Co evening, a fictional lantern shop.",
+    )
+    sid = session["id"]
+    director.apply_action("owner-a", sid, "update_plan", {"title": "Harbor Lamp Co evening", "characters": SIX[:2]})
+    director.message("owner-a", sid, "pause after scene 1")
+    before = director.get_session("owner-a", sid)
+    assert len((before.get("plan") or {}).get("scenes") or []) == 3
+    board = director.apply_action("owner-a", sid, "generate_storyboard", {})
+    after_scenes = (board.get("plan") or {}).get("scenes") or []
+    assert len(after_scenes) == 3
+    first = next(row for row in after_scenes if int(row.get("index") or 0) == 1)
+    assert first.get("reaction_pause") == 0.8
+    spoken = scene_spoken_lines(after_scenes)
+    assert spoken
+    assert all("Original planned beat" not in line for line in spoken)

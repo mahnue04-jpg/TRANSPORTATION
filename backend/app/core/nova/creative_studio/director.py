@@ -1595,9 +1595,9 @@ class CreativeDirector:
         from app.core.nova.creative_studio.director_performance import (
             attributed_story_lines,
             build_shot_plan,
+            hydrate_placeholder_scenes,
             insert_reaction_pauses,
             overlay_shot_edits,
-            production_scenes,
             scene_pause_map,
             scene_spoken_lines,
         )
@@ -1606,8 +1606,7 @@ class CreativeDirector:
         characters = list(plan.get("characters") or [])
         duration = float(plan.get("duration_seconds") or 30)
         title = str(plan.get("title") or session.get("title") or session.get("prompt") or "Harbor Tide")
-        if not scene_spoken_lines(plan.get("scenes") or []):
-            plan["scenes"] = production_scenes(characters, duration=duration, title=title)
+        plan["scenes"] = hydrate_placeholder_scenes(plan.get("scenes") or [], characters, duration=duration, title=title)
         scenes = plan.get("scenes") or []
         dialogue = scene_spoken_lines(scenes) or attributed_story_lines(characters, title=title)
         timed = insert_reaction_pauses(

@@ -338,6 +338,32 @@ def scene_spoken_lines(scenes: list[dict[str, Any]] | None) -> list[str]:
     return [text for row in (scenes or []) if (text := scene_line_text(row))]
 
 
+def hydrate_placeholder_scenes(
+    scenes: list[dict[str, Any]] | None,
+    characters: list[dict[str, Any]],
+    *,
+    duration: float,
+    title: str,
+) -> list[dict[str, Any]]:
+    """Fill unspoken placeholder beats in place. Keep count, pauses, camera, and user lines."""
+    existing = [dict(row) for row in (scenes or [])]
+    if not existing:
+        return production_scenes(characters, duration=duration, title=title)
+    lines = attributed_story_lines(characters, title=title)
+    unused = 0
+    filled: list[dict[str, Any]] = []
+    for row in existing:
+        updated = dict(row)
+        if not scene_line_text(updated) and unused < len(lines):
+            updated["dialogue"] = lines[unused]
+            description = str(updated.get("description") or "").strip()
+            if not description or PLACEHOLDER_BEAT_RE.match(description):
+                updated["description"] = lines[unused]
+            unused += 1
+        filled.append(updated)
+    return filled
+
+
 def scene_pause_map(scenes: list[dict[str, Any]] | None) -> dict[int, float]:
     holds: dict[int, float] = {}
     for row in scenes or []:
