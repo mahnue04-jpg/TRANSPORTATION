@@ -338,6 +338,22 @@ def render_category_preview(session: dict[str, Any], root: Path, *, longform_sec
     if category == "original_soundtrack":
         return _render_soundtrack(work, session)
     if category == "movie":
+        from app.core.nova.creative_studio.director_movie_bridge import (
+            render_director_imported_movie,
+            session_has_imported_characters,
+        )
+
+        if session_has_imported_characters(session):
+            encoded = render_director_imported_movie(session, work)
+            output = Path(encoded["output"])
+            return {
+                "ok": True,
+                "message": "Director rendered the imported cast with articulated Movie Studio animation, speech-driven mouths, and verified audio.",
+                "acceptance_id": "A06",
+                "artifacts": [{"kind": "video", "path": str(output)}],
+                "quality": encoded,
+                "director_tools": encoded.get("director_tools"),
+            }
         return _render_movie(work, session, longform_seconds=longform_seconds)
     if category == "business_production_package":
         return _render_package(work, session)

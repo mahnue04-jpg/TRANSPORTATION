@@ -888,12 +888,16 @@ def test_owner_validation_encode_writes_mp4_and_keeps_release_stop(tmp_path, mon
     )
     mara = svc.import_movie_character_image(owner, project_id, data=_png((20, 80, 140)), filename="mara.png", name="Mara", authorized=True, role="main")
     jon = svc.import_movie_character_image(owner, project_id, data=_png((140, 80, 20)), filename="jon.png", name="Jon", authorized=True, role="supporting")
+    bed = tmp_path / "encode-bed.wav"
+    from app.core.nova.creative_studio.soundtrack import write_synthetic_tone_wav
+    write_synthetic_tone_wav(bed, seconds=2.0, frequency=180, amplitude=0.22)
+    soundtrack = svc.import_movie_audio(owner, project_id, data=bed.read_bytes(), filename="encode-bed.wav", name="Encode bed", kind="soundtrack", authorized=True)
     svc.assign_movie_studio(
         owner,
         project_id,
         scenes=[
-            {"index": 1, "character_ids": [mara["character"]["id"]], "speaker_id": mara["character"]["id"]},
-            {"index": 2, "character_ids": [jon["character"]["id"]], "speaker_id": jon["character"]["id"]},
+            {"index": 1, "character_ids": [mara["character"]["id"]], "speaker_id": mara["character"]["id"], "soundtrack_id": soundtrack["soundtrack"]["id"]},
+            {"index": 2, "character_ids": [jon["character"]["id"]], "speaker_id": jon["character"]["id"], "soundtrack_id": soundtrack["soundtrack"]["id"]},
         ],
     )
     state = svc.validation_encode_movie_studio(owner, project_id)
@@ -923,7 +927,11 @@ def test_imported_movie_job_uses_character_library_not_presets(tmp_path, monkeyp
         filename="imported.json",
     )
     imported = svc.import_movie_character_image(owner, project_id, data=_png((30, 90, 50)), filename="mara.png", name="Mara", authorized=True)
-    svc.assign_movie_studio(owner, project_id, scenes=[{"index": 1, "character_ids": [imported["character"]["id"]], "speaker_id": imported["character"]["id"]}])
+    from app.core.nova.creative_studio.soundtrack import write_synthetic_tone_wav
+    bed = tmp_path / "job-bed.wav"
+    write_synthetic_tone_wav(bed, seconds=1.0, frequency=180, amplitude=0.22)
+    soundtrack = svc.import_movie_audio(owner, project_id, data=bed.read_bytes(), filename="job-bed.wav", name="Job bed", kind="soundtrack", authorized=True)
+    svc.assign_movie_studio(owner, project_id, scenes=[{"index": 1, "character_ids": [imported["character"]["id"]], "speaker_id": imported["character"]["id"], "soundtrack_id": soundtrack["soundtrack"]["id"]}])
     started = svc.start_studio_production_job(owner, project_id, mode="movie", options={})
     binding = next(row for row in svc.store.list_assets(project_id, owner) if row.kind == "presenter_job_binding")
     assert binding.metadata["engine"] == "imported_character_library"
@@ -1050,6 +1058,9 @@ def test_short_scene_audio_matches_rendered_duration(tmp_path):
 
     image = tmp_path / "short.png"
     Image.new("RGB", (48, 72), (30, 70, 110)).save(image)
+    from app.core.nova.creative_studio.soundtrack import write_synthetic_tone_wav
+    bed = tmp_path / "short-bed.wav"
+    write_synthetic_tone_wav(bed, seconds=0.4, frequency=180, amplitude=0.22)
     plan = {
         "preset_substituted": False,
         "scenes": [
@@ -1058,6 +1069,7 @@ def test_short_scene_audio_matches_rendered_duration(tmp_path):
                 "duration_seconds": 0.1,
                 "transition": "cut",
                 "camera": "static",
+                "soundtrack_path": str(bed),
                 "cast": [{"id": "a", "name": "A", "image_path": str(image), "source": "imported_character_library", "role": "main", "production_role": "main", "relative_height": 1.0, "rig": {}}],
             },
             {
@@ -1065,6 +1077,7 @@ def test_short_scene_audio_matches_rendered_duration(tmp_path):
                 "duration_seconds": 0.1,
                 "transition": "cut",
                 "camera": "static",
+                "soundtrack_path": str(bed),
                 "cast": [{"id": "a", "name": "A", "image_path": str(image), "source": "imported_character_library", "role": "main", "production_role": "main", "relative_height": 1.0, "rig": {}}],
             },
         ],
@@ -1091,6 +1104,9 @@ def test_segment_budget_still_draws_every_segment(tmp_path):
         Image.new("RGB", (40, 60), color).save(path)
         images.append(path)
         cast.append({"id": f"c{index}", "name": f"C{index}", "image_path": str(path), "source": "imported_character_library", "role": "crowd", "production_role": "crowd", "relative_height": 1.0, "rig": {}})
+    from app.core.nova.creative_studio.soundtrack import write_synthetic_tone_wav
+    bed = tmp_path / "segment-bed.wav"
+    write_synthetic_tone_wav(bed, seconds=0.4, frequency=180, amplitude=0.22)
     plan = {
         "preset_substituted": False,
         "scenes": [{
@@ -1098,6 +1114,7 @@ def test_segment_budget_still_draws_every_segment(tmp_path):
             "duration_seconds": 0.1,
             "transition": "cut",
             "camera": "static",
+            "soundtrack_path": str(bed),
             "cast": cast,
             "segments": [["c0"], ["c1"], ["c2"]],
         }],
@@ -1392,8 +1409,9 @@ def test_continuous_imported_encode_keeps_dialogue_rig_and_transitions(tmp_path,
     output = Path(encoded["output"])
     assert encoded["scene_count"] == 2
     assert encoded["timed_dialogue_scenes"] == 2
-    assert encoded["audio_timing"] == "waveform_activity"
-    assert encoded["phoneme_aligned_lip_sync"] is False
+    assert encoded["audio_timing"] in {"waveform_activity", "speech_text_aligned"}
+    assert encoded["speech_driven_lip_sync"] is True
+    assert encoded["articulated_character_animation"] is True
     assert encoded["frame_count"] >= 20
     raw = subprocess.check_output([_ffmpeg(), "-v", "error", "-i", str(output), "-vn", "-f", "s16le", "-ac", "1", "-ar", "24000", "-"])
     samples = array.array("h")
@@ -1451,6 +1469,10 @@ def test_progressive_group_casts_encode_within_resource_limits(tmp_path, monkeyp
         plan = svc.movie_studio_render_plan(owner, project_id)
         assert plan["ready"] is True
         assert len(plan["scenes"][0]["cast"]) == count
+        from app.core.nova.creative_studio.soundtrack import write_synthetic_tone_wav
+        bed = tmp_path / f"group-{count}.wav"
+        write_synthetic_tone_wav(bed, seconds=0.5, frequency=180, amplitude=0.22)
+        plan["scenes"][0]["soundtrack_path"] = str(bed)
         output = tmp_path / f"group-{count}.mp4"
         encoded = encode_imported_movie(plan, output, width=320, height=180, fps=12, max_seconds=0.5)
         assert encoded["character_count"] == count

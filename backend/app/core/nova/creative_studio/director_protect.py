@@ -24,6 +24,9 @@ PROTECTED_PROJECT_TITLES = frozenset(
         "amicor kids letters",
         "kids letters come alive — owner acceptance",
         "kids letters come alive - owner acceptance",
+        "amicor kids: little world band",
+        "amicor kids little world band",
+        "little world band",
     }
 )
 
@@ -33,6 +36,8 @@ PROTECTED_TITLE_FRAGMENTS = (
     "finding the star",
     "kids letters come alive",
     "amicor kids letters",
+    "little world band",
+    "amicor kids little world",
 )
 
 PROTECTED_CHARACTER_NAMES = frozenset(

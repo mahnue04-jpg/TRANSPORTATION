@@ -32,61 +32,12 @@ FPS = 12
 VISEMES = ("rest", "closed", "narrow", "open", "round", "wide")
 
 
-def voice_activity_visemes(source: Path, work: Path, *, frames: int, fps: int) -> list[str]:
-    """Derive approximate mouth activity from the assigned utterance's PCM.
+def voice_activity_visemes(source: Path, work: Path, *, frames: int, fps: int, dialogue: str = "") -> list[str]:
+    """Derive speech-driven visemes from the assigned utterance and spoken text."""
+    from app.core.nova.creative_studio.movie_lipsync import speech_driven_visemes
 
-    This follows the actual audio clock, not letters in a script. The coarse
-    RMS/zero-crossing shapes are not phoneme alignment or photoreal lip sync.
-    Fail closed on unreadable, silent or audibly truncated dialogue.
-    """
-    decoded = work / "voice-analysis.wav"
-    result = subprocess.run(
-        [_ffmpeg(), "-y", "-i", str(source), "-t", "25", "-ac", "1",
-         "-ar", "24000", "-c:a", "pcm_s16le", str(decoded)],
-        check=False, capture_output=True, text=True, timeout=60,
-    )
-    if result.returncode != 0 or not decoded.is_file():
-        raise MovieRenderError("DIALOGUE_DECODE_FAILED", "Assigned dialogue audio could not be decoded.")
-    with wave.open(str(decoded), "rb") as handle:
-        rate = handle.getframerate()
-        samples = array.array("h")
-        samples.frombytes(handle.readframes(handle.getnframes()))
-        if sys.byteorder != "little":
-            samples.byteswap()
-    if len(samples) >= 25 * rate:
-        raise MovieRenderError("DIALOGUE_TOO_LONG", "Use a scene-specific utterance shorter than 25 seconds for bounded validation.")
-    windows = []
-    for frame in range(max(frames, math.ceil(len(samples) * fps / rate))):
-        piece = samples[int(frame * rate / fps):int((frame + 1) * rate / fps)]
-        if not piece:
-            windows.append((0.0, 0.0))
-            continue
-        mean = sum(piece) / len(piece)
-        rms = math.sqrt(sum((sample - mean) ** 2 for sample in piece) / len(piece))
-        crossing = sum((piece[i-1] - mean < 0) != (piece[i] - mean < 0)
-                       for i in range(1, len(piece))) / max(1, len(piece) - 1)
-        windows.append((rms, crossing))
-    peak = max((value for value, _ in windows), default=0.0)
-    if peak < 70:
-        raise MovieRenderError("DIALOGUE_SILENT", "The assigned dialogue does not contain audible speech activity.")
-    gate = max(65.0, peak * 0.045)
-    # One extra analysis window covers a partial trailing frame. Speech that
-    # fits the declared scene duration must not fail because rounding shortened it.
-    if any(value > gate for value, _ in windows[frames + 1:]):
-        raise MovieRenderError("DIALOGUE_TOO_LONG", "Assigned dialogue extends beyond the scene; increase its duration or supply the matching utterance.")
-    shapes = []
-    for rms, crossing in windows[:frames]:
-        if rms < gate:
-            shapes.append("rest")
-        elif crossing > 0.20:
-            shapes.append("narrow")
-        elif rms / peak > 0.70:
-            shapes.append("open")
-        elif rms / peak > 0.35:
-            shapes.append("round")
-        else:
-            shapes.append("closed")
-    return shapes
+    result = speech_driven_visemes(source, work, frames=frames, fps=fps, dialogue=dialogue)
+    return list(result["visemes"])
 
 def _silent_wav(path: Path, seconds: float) -> Path:
     rate = 24000
@@ -153,16 +104,19 @@ def _scene_audio(scene: dict[str, Any], work: Path, seconds: float, start: float
             output_wav=raw,
         )
     elif sfx_path:
-        silent = _silent_wav(work / f"scene-{scene.get('index') or 0}-silence.wav", seconds)
         mix_scene_audio(
-            dialogue_wav=silent,
-            soundtrack_path=None,
-            sfx_path=sfx_path,
+            dialogue_wav=None,
+            soundtrack_path=sfx_path,
+            sfx_path=None,
             output_wav=raw,
         )
     else:
-        _silent_wav(raw, seconds)
-    return _fit_wav(raw, output, seconds)
+        raise MovieRenderError("AUDIO_SILENT", "Scene audio is missing or silent. Silent output is rejected.")
+    fitted = _fit_wav(raw, output, seconds)
+    from app.core.nova.creative_studio.movie_quality import assert_audible_wav
+
+    assert_audible_wav(fitted, label="scene mix")
+    return fitted
 
 
 def encode_imported_movie(
@@ -203,6 +157,15 @@ def encode_imported_movie(
         drawn = 0
         timed_dialogue_scenes = 0
         truncated = False
+        articulation_reports: list[dict] = []
+        phoneme_aligned = False
+        audio_timing = "no_dialogue"
+        from app.core.nova.creative_studio.movie_lipsync import speech_driven_visemes
+        from app.core.nova.creative_studio.movie_quality import (
+            assert_encoded_output_acceptable,
+            verify_audio_tracks_before_render,
+        )
+
         for scene in scenes:
             remaining = frame_limit - frame_index
             if remaining <= 0:
@@ -230,6 +193,7 @@ def encode_imported_movie(
             dialogue = str(scene.get("dialogue") or "").strip()
             speaker = str(scene.get("speaker_id") or "")
             declared_speakers = list(scene.get("dialogue_speaker_ids") or [])
+            verify_audio_tracks_before_render(scene, work)
             if declared_speakers and (not speaker or any(value != speaker for value in declared_speakers)):
                 raise MovieRenderError("DIALOGUE_SPEAKER_MISMATCH", "Assign every line to its visible speaker; split multi-speaker dialogue into separately timed scenes.")
             if dialogue or declared_speakers or scene.get("voice_id") or voice.is_file():
@@ -243,11 +207,14 @@ def encode_imported_movie(
                 if not offscreen and segments and len(segments) > 1 and any(speaker not in segment for segment in segments):
                     raise MovieRenderError("DIALOGUE_SEGMENT_REQUIRED", "A speaking character must remain visible throughout the timed dialogue scene.")
                 try:
-                    visemes = voice_activity_visemes(voice, work, frames=count, fps=fps)
+                    speech = speech_driven_visemes(voice, work, frames=count, fps=fps, dialogue=dialogue)
+                    visemes = list(speech["visemes"])
+                    phoneme_aligned = phoneme_aligned or bool(speech.get("phoneme_aligned_lip_sync"))
+                    audio_timing = str(speech.get("audio_timing") or audio_timing)
                 except MovieRenderError as exc:
                     if exc.code != "DIALOGUE_TOO_LONG" or count >= intended_frames:
                         raise
-                    voice_activity_visemes(voice, work, frames=intended_frames, fps=fps)
+                    speech_driven_visemes(voice, work, frames=intended_frames, fps=fps, dialogue=dialogue)
                     if frame_index > 0:
                         truncated = True
                         break
@@ -284,6 +251,7 @@ def encode_imported_movie(
                     frame = Image.blend(fade_from, frame, (local + 1) / float(fade + 1))
                 # Written as drawn: a long scene held in memory can exhaust a small server.
                 frame.save(frame_dir / f"frame-{frame_index + local:04d}.png", compress_level=1)
+                articulation_reports.extend(list(scene.get("_articulation_reports") or []))
                 previous_tail = frame
                 if segments:
                     drawn_ids.update(str(value) for value in segments[segment_index])
@@ -329,6 +297,7 @@ def encode_imported_movie(
             )
             if joined.returncode != 0 or not audio.is_file():
                 raise MovieRenderError("AUDIO_CONCAT_FAILED", "Scene audio could not be sequenced.")
+        quality = assert_encoded_output_acceptable(audio_wav=audio, articulation_reports=articulation_reports)
         # Long-form assembly consumes PCM directly rather than joining AAC priming gaps.
         # This path is supplied only by the internal segmented encoder.
         if plan.get("_long_audio_output"):
@@ -380,8 +349,13 @@ def encode_imported_movie(
             "duration_seconds": encoded_seconds,
             "character_count": drawn,
             "timed_dialogue_scenes": timed_dialogue_scenes,
-            "audio_timing": "waveform_activity" if timed_dialogue_scenes else "no_dialogue",
-            "phoneme_aligned_lip_sync": False,
+            "audio_timing": audio_timing if timed_dialogue_scenes else "verified_audible_mix",
+            "phoneme_aligned_lip_sync": bool(phoneme_aligned),
+            "speech_driven_lip_sync": bool(timed_dialogue_scenes),
+            "articulated_character_animation": True,
+            "whole_image_transform": False,
+            "audio_peak": quality["audio_peak"],
+            "audio_rms": quality["audio_rms"],
             "truncated": truncated,
             "planned_scene_count": len(scenes),
             "preset_substituted": False,

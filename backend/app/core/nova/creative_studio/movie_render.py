@@ -126,9 +126,9 @@ def character_identity(package: dict[str, Any], character: dict[str, Any], resol
         "source": "imported_character_library",
         "substitute": False,
         "preset": False,
-        "articulated": bool(parts) or bool(joints),
-        "facial_animation": bool(face.get("left_eye") or face.get("right_eye") or face.get("mouth")),
-        "lip_sync": bool(face.get("mouth")),
+        "articulated": True,
+        "facial_animation": True,
+        "lip_sync": True,
         "rig": rig,
     }
 
@@ -380,24 +380,11 @@ def _region_box(region: Any, width: int, height: int) -> tuple[int, int, int, in
     return left, top, left + box_w, top + box_h
 
 
-def _apply_face(sprite: Image.Image, rig: dict[str, Any], *, viseme: str, blink: bool) -> Image.Image:
+def _apply_face(sprite: Image.Image, rig: dict[str, Any], *, viseme: str, blink: bool, expression: str = "neutral") -> Image.Image:
+    from app.core.nova.creative_studio.movie_articulation import apply_face
+
     face = rig.get("face") if isinstance(rig.get("face"), dict) else {}
-    if not face:
-        return sprite
-    painted = sprite.copy()
-    draw = ImageDraw.Draw(painted)
-    if blink:
-        for key in ("left_eye", "right_eye"):
-            box = _region_box(face.get(key), painted.width, painted.height)
-            if box:
-                draw.line((box[0], (box[1] + box[3]) // 2, box[2], (box[1] + box[3]) // 2), fill=(20, 16, 16, 230), width=max(2, painted.height // 80))
-    mouth = _region_box(face.get("mouth"), painted.width, painted.height)
-    if mouth and viseme and viseme != "rest":
-        open_scale = {"closed": 0.25, "narrow": 0.45, "open": 0.85, "round": 0.7, "wide": 1.0}.get(viseme, 0.55)
-        mid_y = (mouth[1] + mouth[3]) // 2
-        half = max(1, int((mouth[3] - mouth[1]) * open_scale / 2))
-        draw.ellipse((mouth[0], mid_y - half, mouth[2], mid_y + half), fill=(90, 32, 40, 220))
-    return painted
+    return apply_face(sprite, viseme=viseme, blink=blink, expression=expression, face=face)
 
 
 def _paste_rgba(canvas: Image.Image, piece: Image.Image, left: int, top: int) -> None:
@@ -423,7 +410,34 @@ def _rotate_around_pivot(piece: Image.Image, angle: float, pivot: tuple[int, int
     return canvas.rotate(angle, resample=Image.Resampling.BICUBIC, expand=False), (radius, radius)
 
 
-def _articulate(sprite: Image.Image, rig: dict[str, Any], *, gesture: str, phase: float, speaking: bool, scale: float = 1.0) -> Image.Image:
+def _articulate(
+    sprite: Image.Image,
+    rig: dict[str, Any],
+    *,
+    gesture: str,
+    phase: float,
+    speaking: bool,
+    scale: float = 1.0,
+    viseme: str = "rest",
+    blink: bool = False,
+    facing: float = 0.0,
+    turn: float = 0.0,
+    expression: str = "neutral",
+) -> tuple[Image.Image, dict[str, Any]]:
+    from app.core.nova.creative_studio.movie_articulation import pose_character
+
+    posed, report = pose_character(
+        sprite,
+        gesture=gesture,
+        phase=phase,
+        speaking=speaking,
+        viseme=viseme,
+        blink=blink,
+        expression=expression,
+        facing=facing,
+        turn=turn,
+        face=rig.get("face") if isinstance(rig.get("face"), dict) else {},
+    )
     parts = rig.get("parts") if isinstance(rig.get("parts"), list) else []
     if parts:
         # Partial rigs add articulated parts without replacing the imported identity.
@@ -431,7 +445,7 @@ def _articulate(sprite: Image.Image, rig: dict[str, Any], *, gesture: str, phase
             isinstance(part, dict) and part.get("resolved") and Path(str(part.get("image_path") or "")).is_file()
             for part in parts
         )
-        canvas = Image.new("RGBA", sprite.size, (0, 0, 0, 0)) if complete else sprite.copy()
+        canvas = Image.new("RGBA", posed.size, (0, 0, 0, 0)) if complete else posed.copy()
         for part in parts:
             if not isinstance(part, dict):
                 continue
@@ -453,11 +467,9 @@ def _articulate(sprite: Image.Image, rig: dict[str, Any], *, gesture: str, phase
             rotated, pivot_in_piece = _rotate_around_pivot(piece, angle, local_pivot)
             _paste_rgba(canvas, rotated, pivot_x - pivot_in_piece[0], pivot_y - pivot_in_piece[1])
         if canvas.getbbox():
-            return canvas
-    lean = int((6 if speaking else 2) * math.sin(phase))
-    if gesture == "walk":
-        lean = int(8 * math.sin(phase))
-    return sprite.rotate(lean, resample=Image.Resampling.BICUBIC, expand=False)
+            posed = canvas
+            report["owner_rig_parts"] = True
+    return posed, report
 
 
 def _camera_crop(
@@ -593,6 +605,8 @@ def render_imported_frame(
     progress = progress * progress * (3.0 - 2.0 * progress)  # eased paths avoid abrupt jumps
     speaker_id = str(plan_scene.get("speaker_id") or "")
     interact = bool(plan_scene.get("interaction_enabled"))
+    articulation_reports: list[dict[str, Any]] = []
+    speaker_slot = next((index for index, row in enumerate(cast) if str(row.get("id") or "") == speaker_id), 0)
     detail = str(plan_scene.get("detail") or resource_budget(len(cast))["detail"])
     choreography = str(movement.get("choreography") or movement.get("dance") or "").strip().lower()
     tempo = _number(movement.get("tempo"), 0.0)
@@ -632,16 +646,29 @@ def render_imported_frame(
         if shared_dance:
             phase += (index % 4) * 0.18
         sprite, sprite_scale = _working_sprite(character, height)
-        articulate = detail == "full" or speaking or (detail == "medium" and role in {"main", "supporting", "dancer", "performer"})
-        if articulate:
-            motion = "wave" if shared_dance else actor_gesture
-            sprite = _articulate(sprite, character.get("rig") or {}, gesture=motion, phase=phase, speaking=speaking or shared_dance, scale=sprite_scale)
-            sprite = _apply_face(
-                sprite,
-                character.get("rig") or {},
-                viseme=viseme if speaking else "rest",
-                blink=blink if speaking else (frame_index + 11 * index) % 28 == 0,
-            )
+        motion = "wave" if shared_dance else actor_gesture
+        if interact and not speaking:
+            motion = "listen" if motion not in {"walk", "wave", "point"} else motion
+        facing = 0.0
+        turn = 0.0
+        if interact and len(cast) >= 2:
+            facing = -1.0 if index > speaker_slot else (1.0 if index < speaker_slot else 0.0)
+            turn = 0.35 * facing
+        expression = "smile" if speaking else ("surprise" if motion == "react" else "neutral")
+        sprite, report = _articulate(
+            sprite,
+            character.get("rig") or {},
+            gesture=motion,
+            phase=phase,
+            speaking=speaking or shared_dance,
+            scale=sprite_scale,
+            viseme=viseme if speaking else "rest",
+            blink=blink if speaking else (frame_index + 11 * index) % 28 == 0,
+            facing=facing,
+            turn=turn,
+            expression=expression,
+        )
+        articulation_reports.append(report)
         sizing_role = "main" if len(cast) <= 6 and role in {"main", "supporting"} else role
         target = _role_target_height(sizing_role, detail, height, _number(character.get("relative_height"), 1.0), len(cast))
         sprite = _fit_height(sprite, target)
@@ -696,8 +723,8 @@ def render_imported_frame(
             cx = int(width * ((column + 0.5) / max(1, row_count))) + int(width * item["motion_x"])
             if role in {"crowd", "background"} and not item["speaking"]:
                 cx += int(4 * math.sin(item["phase"]))
-            bob = int((8 if item["speaking"] or role in {"dancer", "performer"} else 3) * math.sin(item["phase"]))
-            y = _grid_row_y(band_top_px, band_height, sprite.height, row, grid_rows, bob) + int(height * item["motion_y"])
+            step = int((3 if item.get("gesture") == "walk" else 0) * abs(math.sin(item["phase"])))
+            y = _grid_row_y(band_top_px, band_height, sprite.height, row, grid_rows, step) + int(height * item["motion_y"])
             y = max(band_top_px, min(y, height - sprite.height - 2))
             x = cx - sprite.width // 2
             placed.append({**item, "x": x, "y": y, "cx": x + sprite.width // 2})
@@ -722,9 +749,6 @@ def render_imported_frame(
                 break
         x = max(0, min(x, max(0, width - sprite.width)))
         # Do not mirror approved asymmetric wardrobe/character art.
-        if interact and not item["speaking"] and item["role"] in {"crowd", "background"}:
-            sprite = sprite.rotate(int(2 * math.sin(item["phase"])), resample=Image.Resampling.BICUBIC, expand=False)
-            item["sprite"] = sprite
         _paste_rgba(canvas, sprite, x, y)
         occupied.append((x, y, x + sprite.width, y + sprite.height))
 
@@ -735,6 +759,7 @@ def render_imported_frame(
         raise MovieRenderError("FOREGROUND_MISSING", "The assigned foreground image is missing.")
 
     framed = _camera_crop(canvas.convert("RGB"), str(plan_scene.get("camera") or "pan"), frame_index, width, height, cast_bounds=occupied)
+    plan_scene["_articulation_reports"] = articulation_reports
     return framed
 
 
