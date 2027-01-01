@@ -116,8 +116,8 @@ def _fit_dialogue_to_scene(source: Path, dest: Path, seconds: float) -> Path:
     from app.core.nova.creative_studio.movie_quality import wav_levels
 
     duration = wav_levels(source)["duration_seconds"]
-    limit = max(0.2, float(seconds))
-    if duration <= limit + 0.04:
+    limit = max(1.0 / 24.0, float(seconds))
+    if duration <= limit:
         return source
     tempo = duration / limit
     filters = []

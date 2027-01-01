@@ -130,35 +130,56 @@ def _row_span(sprite: Image.Image, y: int, left: int, right: int) -> tuple[int, 
     return xs[-1] - xs[0] + 1, xs[0], xs[-1] + 1
 
 
+def _central_run(sprite: Image.Image, y: int, left: int, right: int) -> tuple[int, int, int] | None:
+    """Opaque run through the figure center. Side props and raised arms stay out."""
+    alpha = sprite.getchannel("A")
+    center = (left + right) // 2
+    runs: list[tuple[int, int]] = []
+    start = None
+    for x in range(left, right):
+        on = alpha.getpixel((x, y)) > 20
+        if on and start is None:
+            start = x
+        elif not on and start is not None:
+            runs.append((start, x))
+            start = None
+    if start is not None:
+        runs.append((start, right))
+    if not runs:
+        return None
+    chosen = min(runs, key=lambda run: 0 if run[0] <= center < run[1] else min(abs(run[0] - center), abs(run[1] - 1 - center)))
+    if chosen[1] - chosen[0] < 4:
+        return None
+    return chosen[1] - chosen[0], chosen[0], chosen[1]
+
+
 def _torso_span(sprite: Image.Image, bbox: tuple[int, int, int, int]) -> tuple[int, int]:
-    """Read the torso from the row just before the silhouette widens into the arms."""
+    """Use the chest, not the neck, waist, or arm-widened silhouette."""
     left, top, right, bottom = bbox
     height = max(1, bottom - top)
     width = max(1, right - left)
     rows = []
-    for y in range(top + int(0.32 * height), top + max(int(0.32 * height) + 1, int(0.58 * height))):
-        span = _row_span(sprite, y, left, right)
+    for y in range(top + int(0.34 * height), top + max(int(0.34 * height) + 1, int(0.56 * height))):
+        span = _central_run(sprite, y, left, right)
         if span:
             rows.append(span)
     if not rows:
         return left + int(0.32 * width), left + int(0.68 * width)
-    torso = rows[0]
-    for span in rows[1:]:
-        if span[0] > torso[0] + max(6, int(torso[0] * 0.18)):
-            break
-        if span[0] <= torso[0] + 2:
-            torso = span
-    if torso[0] >= int(width * 0.86):
+    widest = max(span[0] for span in rows)
+    # Arm rows are wider than the chest. Keep the widest body row.
+    body = [span for span in rows if span[0] <= widest - max(6, int(widest * 0.16))]
+    chest = max(body or rows, key=lambda span: span[0])
+    if chest[0] >= int(width * 0.86):
         return left + int(0.32 * width), left + int(0.68 * width)
-    return torso[1], torso[2]
+    return chest[1], chest[2]
 
 
 def _head_span(sprite: Image.Image, bbox: tuple[int, int, int, int], neck: int) -> tuple[int, int]:
-    """Head width comes from the face rows, so a head turn does not carry the arms."""
+    """Head width comes from the central face runs, not raised arms or props."""
     left, top, right, _bottom = bbox
     spans = []
     for y in range(top, max(top + 1, neck)):
-        span = _row_span(sprite, y, left, right)
+        span = _central_run(sprite, y, left, right)
         if span:
             spans.append(span)
     if not spans:

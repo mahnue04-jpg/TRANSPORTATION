@@ -342,6 +342,45 @@ class ArticulationEngineTests(unittest.TestCase):
                         gap = 0
             self.assertLessEqual(widest_gap, 2, gesture)
 
+    def test_torso_and_head_spans_ignore_neck_waist_and_raised_arms(self):
+        from app.core.nova.creative_studio.movie_articulation import _head_span, _opaque_bbox, _torso_span
+
+        color = (40, 90, 160, 255)
+        chest = Image.new("RGBA", (180, 280), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(chest)
+        draw.ellipse((55, 10, 125, 70), fill=color)
+        draw.rectangle((78, 68, 102, 92), fill=color)
+        draw.rectangle((50, 92, 130, 180), fill=color)
+        draw.rectangle((18, 110, 50, 170), fill=color)
+        draw.rectangle((130, 110, 162, 170), fill=color)
+        draw.rectangle((60, 180, 85, 260), fill=color)
+        draw.rectangle((95, 180, 120, 260), fill=color)
+        bbox = _opaque_bbox(chest)
+        torso_left, torso_right = _torso_span(chest, bbox)
+        self.assertLessEqual(torso_left, 52)
+        self.assertGreaterEqual(torso_right, 128)
+
+        raised = Image.new("RGBA", (180, 280), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(raised)
+        draw.ellipse((55, 12, 125, 90), fill=color)
+        draw.rectangle((55, 88, 125, 175), fill=color)
+        draw.rectangle((18, 20, 48, 160), fill=color)
+        draw.rectangle((130, 100, 162, 168), fill=color)
+        draw.rectangle((60, 175, 85, 262), fill=color)
+        draw.rectangle((95, 175, 120, 262), fill=color)
+        bbox = _opaque_bbox(raised)
+        neck = bbox[1] + int(0.30 * (bbox[3] - bbox[1]))
+        head_left, head_right = _head_span(raised, bbox, neck)
+        self.assertGreaterEqual(head_left, 50)
+        self.assertLessEqual(head_right, 130)
+
+    def test_short_scene_dialogue_does_not_outrun_the_scene_clock(self):
+        from app.core.nova.creative_studio.director_movie_bridge import _local_dialogue_wav
+        from app.core.nova.creative_studio.movie_quality import wav_levels
+
+        fitted = _local_dialogue_wav("Go.", self.work / "short-line.wav", 0.12)
+        self.assertLessEqual(wav_levels(fitted)["duration_seconds"], 0.12)
+
     def test_cutout_keeps_original_opaque_coverage(self):
         art = _figure(self.work / "coverage.png", (40, 90, 160))
         sprite = Image.open(art).convert("RGBA")
