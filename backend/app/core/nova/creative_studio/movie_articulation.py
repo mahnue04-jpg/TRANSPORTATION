@@ -153,35 +153,57 @@ def _central_run(sprite: Image.Image, y: int, left: int, right: int) -> tuple[in
     return chosen[1] - chosen[0], chosen[0], chosen[1]
 
 
+def _opaque_ratio(sprite: Image.Image) -> float:
+    alpha = sprite.getchannel("A")
+    opaque = sum(1 for value in alpha.tobytes() if value > 20)
+    return opaque / float(max(1, sprite.width * sprite.height))
+
+
 def _torso_span(sprite: Image.Image, bbox: tuple[int, int, int, int]) -> tuple[int, int]:
-    """Use the chest, not the neck, waist, or arm-widened silhouette."""
+    """Use the chest. Opaque slabs keep a fractional cut so the sides can still articulate."""
     left, top, right, bottom = bbox
     height = max(1, bottom - top)
     width = max(1, right - left)
-    rows = []
-    for y in range(top + int(0.30 * height), top + max(int(0.30 * height) + 1, int(0.58 * height))):
+    fallback = (left + int(0.32 * width), left + int(0.68 * width))
+    if _opaque_ratio(sprite) >= 0.92:
+        return fallback
+    samples = []
+    for y in range(top + int(0.24 * height), top + max(int(0.24 * height) + 1, int(0.70 * height))):
         central = _central_run(sprite, y, left, right)
         outer = _row_span(sprite, y, left, right)
         if central and outer:
-            rows.append((central, outer))
-    if not rows:
-        return left + int(0.32 * width), left + int(0.68 * width)
-    max_outer = max(outer[0] for _central, outer in rows)
+            samples.append((y, central, outer))
+    if not samples:
+        return fallback
+    neck_band = [row for row in samples if row[0] <= top + int(0.40 * height)]
+    neck_y, neck_span = (
+        min(neck_band, key=lambda row: row[1][0])[0:2] if neck_band else (top + int(0.30 * height), (width, left, right))
+    )
+    chest_limit = top + int(0.68 * height)
+    body = [(y, central, outer) for y, central, outer in samples if neck_y < y <= chest_limit]
+    if not body:
+        return fallback
+    max_outer = max(outer[0] for _y, _central, outer in body)
     jump = max(6, int(max_outer * 0.16))
-    body = [central for central, outer in rows if outer[0] <= max_outer - jump]
-    if body:
-        chest = max(body, key=lambda span: span[0])
+    arm_rows = [y for y, _central, outer in body if outer[0] > max_outer - jump]
+    narrower = [
+        central
+        for y, central, outer in body
+        if outer[0] <= max_outer - jump and central[0] > neck_span[0] + 2 and (not arm_rows or y > min(arm_rows) - 1)
+    ]
+    below_arms = [
+        central
+        for y, central, outer in body
+        if arm_rows and y > max(arm_rows) and outer[0] <= max_outer - jump and central[0] > neck_span[0] + 2
+    ]
+    if below_arms:
+        chest = max(below_arms, key=lambda span: span[0])
+    elif narrower:
+        chest = max(narrower, key=lambda span: span[0])
     else:
-        chest = max((central for central, _outer in rows), key=lambda span: span[0])
-    if chest[0] >= int(width * 0.86):
-        above = []
-        for y in range(top + int(0.22 * height), top + int(0.36 * height)):
-            central = _central_run(sprite, y, left, right)
-            outer = _row_span(sprite, y, left, right)
-            if central and outer and outer[0] < chest[0] - jump:
-                above.append(central)
-        if above:
-            chest = max(above, key=lambda span: span[0])
+        chest = max((central for _y, central, _outer in body), key=lambda span: span[0])
+    if chest[0] >= int(width * 0.90) and _opaque_ratio(sprite) >= 0.55:
+        return fallback
     return chest[1], chest[2]
 
 
