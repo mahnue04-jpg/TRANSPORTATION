@@ -111,7 +111,38 @@ def _audible_slice(source: Path, dest: Path, start: float, seconds: float, narra
     return sliced
 
 
-def _local_dialogue_wav(text: str, dest: Path) -> Path:
+def _fit_dialogue_to_scene(source: Path, dest: Path, seconds: float) -> Path:
+    """Keep local speech inside the scene clock so lip-sync validation can run."""
+    from app.core.nova.creative_studio.movie_quality import wav_levels
+
+    duration = wav_levels(source)["duration_seconds"]
+    limit = max(0.2, float(seconds))
+    if duration <= limit + 0.04:
+        return source
+    tempo = duration / limit
+    filters = []
+    remaining = tempo
+    while remaining > 2.0 + 1e-6:
+        filters.append("atempo=2.0")
+        remaining /= 2.0
+    filters.append(f"atempo={max(0.5, remaining):.4f}")
+    filters.append(f"atrim=0:{limit:.3f}")
+    fitted = subprocess.run(
+        [
+            _ffmpeg(), "-y", "-i", str(source), "-ac", "1", "-ar", "24000",
+            "-af", ",".join(filters), "-c:a", "pcm_s16le", str(dest),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if fitted.returncode != 0 or not dest.is_file():
+        raise MovieRenderError("DIALOGUE_TOO_LONG", "Local dialogue could not be fitted to the scene clock.")
+    return dest
+
+
+def _local_dialogue_wav(text: str, dest: Path, seconds: float) -> Path:
     """Speak a scene line with local espeak-ng. Do not attach a silent slice."""
     import shutil
 
@@ -120,16 +151,17 @@ def _local_dialogue_wav(text: str, dest: Path) -> Path:
     if not binary or not spoken:
         raise MovieRenderError("DIALOGUE_AUDIO_REQUIRED", "Assign an actual dialogue recording to every speaking scene before validation.")
     dest.parent.mkdir(parents=True, exist_ok=True)
+    raw = dest.with_name(dest.stem + "-raw.wav")
     spoken_run = subprocess.run(
-        [binary, "-w", str(dest), "-s", "145", "-v", "en-us", spoken[:1800]],
+        [binary, "-w", str(raw), "-s", "145", "-v", "en-us", spoken[:1800]],
         check=False,
         capture_output=True,
         text=True,
         timeout=40,
     )
-    if spoken_run.returncode != 0 or not dest.is_file() or dest.stat().st_size < 44:
+    if spoken_run.returncode != 0 or not raw.is_file() or raw.stat().st_size < 44:
         raise MovieRenderError("DIALOGUE_AUDIO_REQUIRED", "Local dialogue synthesis failed. Silent dialogue is rejected.")
-    return dest
+    return _fit_dialogue_to_scene(raw, dest, seconds)
 
 
 def build_director_movie_plan(session: dict[str, Any], work: Path | None = None) -> dict[str, Any]:
@@ -174,7 +206,7 @@ def build_director_movie_plan(session: dict[str, Any], work: Path | None = None)
                     narration_seconds,
                 )
                 dialogue_path = str(sliced) if sliced is not None else str(
-                    _local_dialogue_wav(dialogue, work_dir / f"dialogue-scene-{index}.wav")
+                    _local_dialogue_wav(dialogue, work_dir / f"dialogue-scene-{index}.wav", seconds)
                 )
             elif not scene_soundtrack:
                 sliced = _audible_slice(

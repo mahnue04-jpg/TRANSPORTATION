@@ -271,7 +271,7 @@ class ArticulationEngineTests(unittest.TestCase):
             "plan": {
                 "scenes": [
                     {"index": 1, "dialogue": "We walk into the forest.", "duration_seconds": 1.0},
-                    {"index": 2, "dialogue": "The river is ahead.", "duration_seconds": 1.0},
+                    {"index": 2, "dialogue": "The river is ahead and we answer together before the path turns.", "duration_seconds": 1.0},
                     {"index": 3, "dialogue": "", "duration_seconds": 1.0},
                 ]
             }
@@ -285,6 +285,7 @@ class ArticulationEngineTests(unittest.TestCase):
         silent_bed = Path(plan["scenes"][2]["soundtrack_path"])
         self.assertTrue(later.is_file())
         self.assertGreater(wav_levels(later)["peak"], 400)
+        self.assertLessEqual(wav_levels(later)["duration_seconds"], 1.05)
         self.assertNotEqual(plan["scenes"][2]["soundtrack_path"], str(narration))
         self.assertTrue(silent_bed.is_file())
         self.assertGreater(wav_levels(silent_bed)["peak"], 400)

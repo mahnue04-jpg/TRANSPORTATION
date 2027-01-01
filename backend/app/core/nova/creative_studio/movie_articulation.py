@@ -60,6 +60,52 @@ def _face_edit_box(before: Image.Image, after: Image.Image) -> tuple[int, int, i
     return ImageChops.difference(before, after).getbbox()
 
 
+def _changed_mask(before: Image.Image, after: Image.Image) -> Image.Image:
+    return ImageChops.difference(before, after).convert("L").point(lambda value: 255 if value else 0)
+
+
+def _head_piece_with_face(
+    source: Image.Image,
+    original: Image.Image,
+    head_box: tuple[int, int, int, int],
+    face_box: tuple[int, int, int, int] | None,
+) -> tuple[Image.Image, tuple[int, int]]:
+    """Carry the head, plus only the pixels the face edit actually changed."""
+    box = _union_box(head_box, face_box) if face_box else head_box
+    piece, origin = _extract_part(source, box, None)
+    if not face_box:
+        return piece, origin
+    changed = _changed_mask(original, source)
+    kept = piece.copy()
+    px = kept.load()
+    mask = changed.load()
+    for y in range(kept.height):
+        for x in range(kept.width):
+            sx, sy = origin[0] + x, origin[1] + y
+            inside_head = head_box[0] <= sx < head_box[2] and head_box[1] <= sy < head_box[3]
+            if not inside_head and not mask[sx, sy]:
+                r, g, b, _a = px[x, y]
+                px[x, y] = (r, g, b, 0)
+    return kept, origin
+
+
+def _clear_changed_pixels(
+    piece: Image.Image,
+    origin: tuple[int, int],
+    changed: Image.Image,
+) -> Image.Image:
+    cleared = piece.copy()
+    px = cleared.load()
+    mask = changed.load()
+    for y in range(cleared.height):
+        for x in range(cleared.width):
+            sx, sy = origin[0] + x, origin[1] + y
+            if 0 <= sx < changed.width and 0 <= sy < changed.height and mask[sx, sy]:
+                r, g, b, _a = px[x, y]
+                px[x, y] = (r, g, b, 0)
+    return cleared
+
+
 def _opaque_bbox(sprite: Image.Image) -> tuple[int, int, int, int]:
     box = sprite.getchannel("A").getbbox()
     if box:
@@ -358,28 +404,21 @@ def pose_character(
     canvas = Image.new("RGBA", source.size, (0, 0, 0, 0))
     claimed = Image.new("L", source.size, 0)
     boxes = _part_boxes(source, bbox)
-    # Keep opened-mouth pixels on the head even when they cross the neck line.
-    boxes["head"] = _union_box(boxes["head"], _face_edit_box(original, source))
+    face_box = _face_edit_box(original, source)
     extracted: dict[str, tuple[Image.Image, tuple[int, int]]] = {}
     # Copy joint pixels onto both neighbors so a rotated limb does not tear a hole.
-    for name in ("torso", "left_leg", "right_leg", "left_arm", "right_arm", "head"):
+    for name in ("torso", "left_leg", "right_leg", "left_arm", "right_arm"):
         extracted[name] = _extract_part(source, boxes[name], None)
         claimed.paste(255, boxes[name])
-    # Mouth pixels below the nominal head still travel with the head, not the torso.
-    face_box = _face_edit_box(original, source)
+    extracted["head"] = _head_piece_with_face(source, original, boxes["head"], face_box)
+    claimed.paste(255, boxes["head"])
+    # Only face-changed pixels leave the body. Unchanged shoulder pixels stay put.
     if face_box:
-        extracted["head"] = _extract_part(source, boxes["head"], None)
+        changed = _changed_mask(original, source)
+        claimed.paste(255, face_box, mask=changed.crop(face_box))
         for name in ("torso", "left_arm", "right_arm"):
             piece, origin = extracted[name]
-            cleared = piece.copy()
-            px = cleared.load()
-            for y in range(cleared.height):
-                for x in range(cleared.width):
-                    sx, sy = origin[0] + x, origin[1] + y
-                    if face_box[0] <= sx < face_box[2] and face_box[1] <= sy < face_box[3]:
-                        r, g, b, _a = px[x, y]
-                        px[x, y] = (r, g, b, 0)
-            extracted[name] = (cleared, origin)
+            extracted[name] = (_clear_changed_pixels(piece, origin, changed), origin)
     # Torso covers the shoulders and hips so a swung limb stays attached.
     order = ("left_leg", "right_leg", "left_arm", "right_arm", "torso", "head")
     moved = 0
