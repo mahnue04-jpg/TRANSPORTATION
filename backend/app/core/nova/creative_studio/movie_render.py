@@ -426,26 +426,15 @@ def _articulate(
 ) -> tuple[Image.Image, dict[str, Any]]:
     from app.core.nova.creative_studio.movie_articulation import pose_character
 
-    posed, report = pose_character(
-        sprite,
-        gesture=gesture,
-        phase=phase,
-        speaking=speaking,
-        viseme=viseme,
-        blink=blink,
-        expression=expression,
-        facing=facing,
-        turn=turn,
-        face=rig.get("face") if isinstance(rig.get("face"), dict) else {},
-    )
     parts = rig.get("parts") if isinstance(rig.get("parts"), list) else []
+    assembled = sprite
     if parts:
-        # Partial rigs add articulated parts without replacing the imported identity.
+        # Overlay owner parts on the original layout, then articulate the combined figure.
         complete = rig.get("parts_complete") is True and all(
             isinstance(part, dict) and part.get("resolved") and Path(str(part.get("image_path") or "")).is_file()
             for part in parts
         )
-        canvas = Image.new("RGBA", posed.size, (0, 0, 0, 0)) if complete else posed.copy()
+        canvas = Image.new("RGBA", sprite.size, (0, 0, 0, 0)) if complete else sprite.copy()
         for part in parts:
             if not isinstance(part, dict):
                 continue
@@ -467,8 +456,21 @@ def _articulate(
             rotated, pivot_in_piece = _rotate_around_pivot(piece, angle, local_pivot)
             _paste_rgba(canvas, rotated, pivot_x - pivot_in_piece[0], pivot_y - pivot_in_piece[1])
         if canvas.getbbox():
-            posed = canvas
-            report["owner_rig_parts"] = True
+            assembled = canvas
+    posed, report = pose_character(
+        assembled,
+        gesture=gesture,
+        phase=phase,
+        speaking=speaking,
+        viseme=viseme,
+        blink=blink,
+        expression=expression,
+        facing=facing,
+        turn=turn,
+        face=rig.get("face") if isinstance(rig.get("face"), dict) else {},
+    )
+    if parts:
+        report["owner_rig_parts"] = True
     return posed, report
 
 

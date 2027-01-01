@@ -14,13 +14,14 @@ from typing import Any
 from PIL import Image, ImageDraw
 
 # Fractions of the opaque bounding box: y0, y1, x0, x1.
+# Regions tile the box with no gaps and no overlap.
 PART_REGIONS = {
-    "head": (0.00, 0.30, 0.18, 0.82),
-    "torso": (0.27, 0.64, 0.30, 0.70),
-    "left_arm": (0.28, 0.62, 0.00, 0.34),
-    "right_arm": (0.28, 0.62, 0.66, 1.00),
-    "left_leg": (0.60, 1.00, 0.16, 0.50),
-    "right_leg": (0.60, 1.00, 0.50, 0.84),
+    "head": (0.00, 0.30, 0.00, 1.00),
+    "left_arm": (0.30, 0.62, 0.00, 0.32),
+    "torso": (0.30, 0.62, 0.32, 0.68),
+    "right_arm": (0.30, 0.62, 0.68, 1.00),
+    "left_leg": (0.62, 1.00, 0.00, 0.50),
+    "right_leg": (0.62, 1.00, 0.50, 1.00),
 }
 PART_PIVOTS = {
     "head": (0.50, 0.92),
@@ -60,13 +61,26 @@ def _region_box(bbox: tuple[int, int, int, int], region: tuple[float, float, flo
     )
 
 
-def _extract_part(sprite: Image.Image, box: tuple[int, int, int, int]) -> tuple[Image.Image, tuple[int, int]]:
+def _extract_part(
+    sprite: Image.Image,
+    box: tuple[int, int, int, int],
+    claimed: Image.Image | None = None,
+) -> tuple[Image.Image, tuple[int, int]]:
     left, top, right, bottom = box
     left = max(0, min(left, sprite.width - 1))
     top = max(0, min(top, sprite.height - 1))
     right = max(left + 1, min(right, sprite.width))
     bottom = max(top + 1, min(bottom, sprite.height))
-    return sprite.crop((left, top, right, bottom)), (left, top)
+    piece = sprite.crop((left, top, right, bottom))
+    if claimed is not None:
+        mask = Image.new("L", piece.size, 0)
+        claimed_crop = claimed.crop((left, top, right, bottom))
+        mask.paste(255, mask=claimed_crop.point(lambda value: 0 if value else 255))
+        piece.putalpha(Image.frombytes("L", piece.size, bytes(
+            min(a, m) for a, m in zip(piece.getchannel("A").tobytes(), mask.tobytes())
+        )))
+        claimed.paste(255, (left, top, right, bottom))
+    return piece, (left, top)
 
 
 def _rotate_part(piece: Image.Image, angle: float, pivot: tuple[int, int]) -> tuple[Image.Image, tuple[int, int]]:
@@ -228,15 +242,22 @@ def pose_character(
     face: dict[str, Any] | None = None,
 ) -> tuple[Image.Image, dict[str, Any]]:
     """Return an articulated pose built only from the original sprite pixels."""
-    source = sprite.convert("RGBA")
+    source = apply_face(
+        sprite.convert("RGBA"),
+        viseme=viseme,
+        blink=blink,
+        expression=expression,
+        face=face,
+    )
     bbox = _opaque_bbox(source)
     angles = _part_angles(str(gesture or "listen").strip().lower(), phase, speaking, facing, turn)
     canvas = Image.new("RGBA", source.size, (0, 0, 0, 0))
+    claimed = Image.new("L", source.size, 0)
     order = ("left_leg", "right_leg", "torso", "left_arm", "right_arm", "head")
     moved = 0
     for name in order:
         box = _region_box(bbox, PART_REGIONS[name])
-        piece, origin = _extract_part(source, box)
+        piece, origin = _extract_part(source, box, claimed)
         pivot_fx, pivot_fy = PART_PIVOTS[name]
         local_pivot = (int(pivot_fx * piece.width), int(pivot_fy * piece.height))
         angle = float(angles.get(name) or 0.0)
@@ -250,9 +271,16 @@ def pose_character(
         if gesture == "walk" and name in {"left_leg", "right_leg", "torso", "head"}:
             dest_y += int(2 * abs(math.sin(phase)))
         _paste(canvas, rotated, dest_x, dest_y)
+    leftover = source.copy()
+    leftover.putalpha(Image.frombytes("L", source.size, bytes(
+        0 if claimed_px else alpha
+        for claimed_px, alpha in zip(claimed.tobytes(), source.getchannel("A").tobytes())
+    )))
+    if leftover.getbbox():
+        canvas.alpha_composite(leftover)
     if not canvas.getbbox():
         canvas = source.copy()
-    posed = apply_face(canvas, viseme=viseme, blink=blink, expression=expression, face=face)
+    posed = canvas
     report = {
         "articulated": True,
         "whole_image_transform": False,

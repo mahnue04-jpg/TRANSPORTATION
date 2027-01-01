@@ -1,19 +1,22 @@
 """Connect Director storyboards to Movie Studio animation, dialogue, and rendering.
 
-Director preview uses the articulated imported-character engine whenever original
-character images are in the session library. Magical Forest Adventure records
-stay frozen; this bridge does not clone, rewrite, or publish that project.
+Director preview uses the articulated imported-character engine only when a
+character-role image is present and the session is not a footage movie.
+Product stills, presenter plates, and imported footage stay on the existing
+Director movie path. Magical Forest Adventure records stay frozen.
 Release STOP stays active.
 """
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from typing import Any
 
 from app.core.nova.creative_studio.flags import RELEASE_STOP_ACTIVE
 from app.core.nova.creative_studio.movie_encode import encode_imported_movie
 from app.core.nova.creative_studio.movie_render import MovieRenderError, render_imported_frame
+from app.core.nova.creative_studio.soundtrack import _ffmpeg
 
 
 def director_movie_tools() -> dict[str, Any]:
@@ -32,88 +35,131 @@ def _library_images(session: dict[str, Any]) -> list[dict[str, Any]]:
     from app.core.nova.creative_studio.director_library import imported_bundle
 
     bundle = imported_bundle(session)
-    rows = []
-    for index, role in enumerate(("character", "presenter", "product")):
-        path = bundle.get(role)
-        if path is None or not Path(path).is_file():
-            continue
-        rows.append(
-            {
-                "id": f"dir-{role}-{index}",
-                "name": str(role).title(),
-                "image_path": str(path),
-                "source": "imported_character_library",
-                "role": "main" if index == 0 else "supporting",
-                "production_role": "main" if index == 0 else "supporting",
-                "relative_height": 1.0,
-                "rig": {},
-            }
-        )
-    extras = bundle.get("characters") if isinstance(bundle.get("characters"), list) else []
-    for index, path in enumerate(extras):
-        if path is None or not Path(path).is_file():
-            continue
-        rows.append(
-            {
-                "id": f"dir-extra-{index}",
-                "name": f"Cast {index + 1}",
-                "image_path": str(path),
-                "source": "imported_character_library",
-                "role": "supporting",
-                "production_role": "supporting",
-                "relative_height": 1.0,
-                "rig": {},
-            }
-        )
-    return rows
+    path = bundle.get("character")
+    if path is None or not Path(path).is_file():
+        return []
+    return [
+        {
+            "id": "dir-character-0",
+            "name": "Character",
+            "image_path": str(path),
+            "source": "imported_character_library",
+            "role": "main",
+            "production_role": "main",
+            "relative_height": 1.0,
+            "rig": {},
+        }
+    ]
 
 
 def session_has_imported_characters(session: dict[str, Any]) -> bool:
+    """Use articulated Movie Studio rendering only for character-role stills."""
     try:
-        return len(_library_images(session)) >= 1
+        from app.core.nova.creative_studio.director_library import imported_bundle
+
+        bundle = imported_bundle(session)
+        if bundle.get("footage") is not None:
+            return False
+        return bool(_library_images(session))
     except Exception:
         return False
 
 
-def build_director_movie_plan(session: dict[str, Any]) -> dict[str, Any]:
+def _wav_seconds(path: Path) -> float:
+    probed = subprocess.run(
+        [_ffmpeg(), "-i", str(path), "-f", "null", "-"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    for line in (probed.stderr or "").splitlines():
+        if "Duration:" in line:
+            stamp = line.split("Duration:", 1)[1].split(",", 1)[0].strip()
+            hours, minutes, seconds = stamp.split(":")
+            return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    return 0.0
+
+
+def _slice_audio(source: Path, dest: Path, start: float, seconds: float) -> Path:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    sliced = subprocess.run(
+        [
+            _ffmpeg(), "-y", "-ss", f"{max(0.0, start):.3f}", "-t", f"{max(0.1, seconds):.3f}",
+            "-i", str(source), "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(dest),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if sliced.returncode != 0 or not dest.is_file():
+        raise MovieRenderError("AUDIO_DECODE_FAILED", "Director narration could not be sliced to the scene clock.")
+    return dest
+
+
+def build_director_movie_plan(session: dict[str, Any], work: Path | None = None) -> dict[str, Any]:
     from app.core.nova.creative_studio.director_library import imported_bundle
+    from app.core.nova.creative_studio.director_media import write_score_wav
 
     cast = _library_images(session)
     if not cast:
-        raise MovieRenderError("CAST_REQUIRED", "Director movie rendering needs imported character images.")
+        raise MovieRenderError("CAST_REQUIRED", "Director movie rendering needs an imported character image.")
     plan_scenes = list((session.get("plan") or {}).get("scenes") or [])
     bundle = imported_bundle(session)
     narration = bundle.get("narration")
     soundtrack = bundle.get("soundtrack")
     background = bundle.get("background")
-    scenes = []
     source = plan_scenes or [{"index": 1, "heading": "Director scene", "dialogue": "", "duration_seconds": 4}]
+    total = sum(float(scene.get("duration_seconds") or 4) for scene in source)
+    work_dir = Path(work) if work is not None else Path("/tmp/director-movie-bridge")
+    work_dir.mkdir(parents=True, exist_ok=True)
+    if soundtrack is None and narration is None:
+        score = work_dir / "director-local-score.wav"
+        write_score_wav(score, seconds=max(2.0, total), mood="bright", genre="cinematic")
+        soundtrack = score
+    narration_seconds = _wav_seconds(Path(narration)) if narration is not None else 0.0
+    scenes = []
+    cursor = 0.0
     for index, scene in enumerate(source, 1):
-        dialogue = str(scene.get("dialogue") or scene.get("description") or "").strip()
-        speaker = cast[index % len(cast) - 1]
+        dialogue = str(scene.get("dialogue") or "").strip()
+        seconds = float(scene.get("duration_seconds") or 4)
+        speaker = cast[0]
+        dialogue_path = ""
+        scene_soundtrack = str(soundtrack) if soundtrack else ""
+        if narration is not None:
+            narration_path = Path(narration)
+            if dialogue and narration_seconds <= min(24.5, seconds + 0.05) and index == 1 and len(source) == 1:
+                dialogue_path = str(narration_path)
+            elif dialogue:
+                sliced = _slice_audio(narration_path, work_dir / f"narration-scene-{index}.wav", cursor, seconds)
+                dialogue_path = str(sliced)
+            elif not scene_soundtrack:
+                scene_soundtrack = str(narration_path)
         scenes.append(
             {
                 "index": int(scene.get("index") or index),
                 "heading": str(scene.get("heading") or f"Scene {index}"),
                 "cast": cast,
-                "speaker_id": speaker["id"] if dialogue else "",
-                "dialogue": dialogue,
-                "dialogue_path": str(narration) if narration and dialogue else "",
-                "soundtrack_path": str(soundtrack) if soundtrack else "",
+                "speaker_id": speaker["id"] if dialogue and dialogue_path else "",
+                "dialogue": dialogue if dialogue_path else "",
+                "dialogue_path": dialogue_path,
+                "soundtrack_path": scene_soundtrack,
                 "environment_path": str(background) if background else "",
-                "duration_seconds": float(scene.get("duration_seconds") or 4),
+                "duration_seconds": seconds,
                 "camera": str(scene.get("camera") or "static"),
                 "transition": "fade",
                 "movement": {"gesture": "walk" if index == 1 else "explain"},
-                "interaction_enabled": len(cast) >= 2,
-                "interaction": "characters turn toward the speaker",
+                "interaction_enabled": False,
+                "interaction": "",
             }
         )
+        cursor += seconds
     return {"preset_substituted": False, "scenes": scenes, "director_tools": director_movie_tools()}
 
 
 def render_director_imported_movie(session: dict[str, Any], work: Path, *, width: int = 960, height: int = 540) -> dict[str, Any]:
-    plan = build_director_movie_plan(session)
+    plan = build_director_movie_plan(session, work)
     output = work / "director-articulated-movie.mp4"
     if output.exists():
         output.unlink()

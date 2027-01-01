@@ -187,3 +187,49 @@ class ArticulationEngineTests(unittest.TestCase):
         self.assertTrue(is_protected_project(title="Magical Forest Adventure"))
         self.assertTrue(is_protected_project(title="AMICOR Kids: Little World Band"))
         self.assertFalse(is_protected_project(title="Harbor Tide Lesson"))
+
+    def test_director_movie_bridge_ignores_product_stills_and_descriptions(self):
+        from app.core.nova.creative_studio.director_movie_bridge import (
+            build_director_movie_plan,
+            session_has_imported_characters,
+        )
+
+        product = _figure(self.work / "product.png", (20, 20, 20))
+        character = _figure(self.work / "character.png", (40, 90, 160))
+        footage = self.work / "walk.mp4"
+        footage.write_bytes(b"not-a-real-movie")
+        product_session = {
+            "library": [
+                {"role": "product", "path": str(product)},
+            ]
+        }
+        # imported_bundle resolves library rows; a product-only or footage movie
+        # must stay on the existing Director movie path.
+        self.assertFalse(session_has_imported_characters({"library": []}))
+        character_session = {
+            "owner_id": "owner-bridge",
+            "id": "session-bridge",
+            "library": [],
+            "plan": {"scenes": [{"index": 1, "description": "A quiet forest path.", "dialogue": "", "duration_seconds": 2}]},
+        }
+        # Direct plan builder requires a character image; descriptions are not speech.
+        from unittest.mock import patch
+
+        with patch("app.core.nova.creative_studio.director_library.imported_bundle", return_value={"character": character}):
+            self.assertTrue(session_has_imported_characters(character_session))
+            plan = build_director_movie_plan(character_session, self.work / "bridge")
+        self.assertEqual(plan["scenes"][0]["dialogue"], "")
+        self.assertTrue(Path(plan["scenes"][0]["soundtrack_path"]).is_file())
+        with patch(
+            "app.core.nova.creative_studio.director_library.imported_bundle",
+            return_value={"product": product, "footage": footage, "character": character},
+        ):
+            self.assertFalse(session_has_imported_characters(character_session))
+
+    def test_cutout_keeps_original_opaque_coverage(self):
+        art = _figure(self.work / "coverage.png", (40, 90, 160))
+        sprite = Image.open(art).convert("RGBA")
+        posed, _report = pose_character(sprite, gesture="walk", phase=0.0)
+        original = sum(1 for px in sprite.getchannel("A").tobytes() if px > 20)
+        kept = sum(1 for px in posed.getchannel("A").tobytes() if px > 20)
+        self.assertGreater(kept, int(original * 0.85))

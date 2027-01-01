@@ -468,10 +468,10 @@ def _plan_preview_kwargs(session: dict[str, Any], *, seconds: float, fallback_li
     pauses = scene_pause_map(scenes)
     if pauses:
         kwargs["reaction_pauses"] = pauses
-    if dialogue:
+    if dialogue and (plan.get("characters") or not fallback_lines):
         kwargs["captions"] = _timed_captions(dialogue, seconds)
         kwargs["dialogue"] = dialogue
-    elif cues:
+    elif cues and (plan.get("characters") or not fallback_lines):
         kwargs["captions"] = [(float(row.get("start") or 0), float(row.get("end") or 0), str(row.get("text") or "")) for row in cues]
         kwargs["dialogue"] = [str(row.get("text") or "") for row in cues if str(row.get("text") or "").strip()] or fallback_lines
     return kwargs
