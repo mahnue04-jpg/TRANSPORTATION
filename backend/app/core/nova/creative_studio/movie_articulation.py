@@ -159,18 +159,29 @@ def _torso_span(sprite: Image.Image, bbox: tuple[int, int, int, int]) -> tuple[i
     height = max(1, bottom - top)
     width = max(1, right - left)
     rows = []
-    for y in range(top + int(0.34 * height), top + max(int(0.34 * height) + 1, int(0.56 * height))):
-        span = _central_run(sprite, y, left, right)
-        if span:
-            rows.append(span)
+    for y in range(top + int(0.30 * height), top + max(int(0.30 * height) + 1, int(0.58 * height))):
+        central = _central_run(sprite, y, left, right)
+        outer = _row_span(sprite, y, left, right)
+        if central and outer:
+            rows.append((central, outer))
     if not rows:
         return left + int(0.32 * width), left + int(0.68 * width)
-    widest = max(span[0] for span in rows)
-    # Arm rows are wider than the chest. Keep the widest body row.
-    body = [span for span in rows if span[0] <= widest - max(6, int(widest * 0.16))]
-    chest = max(body or rows, key=lambda span: span[0])
+    max_outer = max(outer[0] for _central, outer in rows)
+    jump = max(6, int(max_outer * 0.16))
+    body = [central for central, outer in rows if outer[0] <= max_outer - jump]
+    if body:
+        chest = max(body, key=lambda span: span[0])
+    else:
+        chest = max((central for central, _outer in rows), key=lambda span: span[0])
     if chest[0] >= int(width * 0.86):
-        return left + int(0.32 * width), left + int(0.68 * width)
+        above = []
+        for y in range(top + int(0.22 * height), top + int(0.36 * height)):
+            central = _central_run(sprite, y, left, right)
+            outer = _row_span(sprite, y, left, right)
+            if central and outer and outer[0] < chest[0] - jump:
+                above.append(central)
+        if above:
+            chest = max(above, key=lambda span: span[0])
     return chest[1], chest[2]
 
 

@@ -374,6 +374,18 @@ class ArticulationEngineTests(unittest.TestCase):
         self.assertGreaterEqual(head_left, 50)
         self.assertLessEqual(head_right, 130)
 
+        attached = Image.new("RGBA", (180, 280), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(attached)
+        draw.ellipse((50, 12, 130, 92), fill=color)
+        draw.rectangle((55, 88, 125, 175), fill=color)
+        draw.rectangle((18, 96, 55, 168), fill=color)
+        draw.rectangle((125, 96, 162, 168), fill=color)
+        draw.rectangle((60, 175, 85, 262), fill=color)
+        draw.rectangle((95, 175, 120, 262), fill=color)
+        torso_left, torso_right = _torso_span(attached, _opaque_bbox(attached))
+        self.assertLessEqual(torso_left, 58)
+        self.assertGreaterEqual(torso_right, 122)
+
     def test_short_scene_dialogue_does_not_outrun_the_scene_clock(self):
         from app.core.nova.creative_studio.director_movie_bridge import _local_dialogue_wav
         from app.core.nova.creative_studio.movie_quality import wav_levels
