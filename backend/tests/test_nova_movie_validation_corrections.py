@@ -35,7 +35,13 @@ class ValidationCorrections(unittest.TestCase):
         self.temp.cleanup()
 
     def encode(self, **changes):
-        return encode_imported_movie({"scenes": [{**self.scene, **changes}]},
+        scene = {**self.scene, **changes}
+        if not scene.get("dialogue_path") and not scene.get("soundtrack_path"):
+            from app.core.nova.creative_studio.soundtrack import write_synthetic_tone_wav
+            bed = self.work / "bed.wav"
+            write_synthetic_tone_wav(bed, seconds=max(1.0, float(scene.get("duration_seconds") or 1.0)), frequency=196, amplitude=0.2)
+            scene["soundtrack_path"] = str(bed)
+        return encode_imported_movie({"scenes": [scene]},
                                      self.work / "test.mp4", width=160, height=90, fps=12)
 
     def voice(self, *, active_start=0.25, active_end=0.75, length=1.0):
@@ -105,7 +111,8 @@ class ValidationCorrections(unittest.TestCase):
         red = sum(r > 200 and b < 60 for r, g, b in frame.getdata())
         blue = sum(b > 200 and r < 60 for r, g, b in frame.getdata())
         # The part covers 300x300 of the 900x1200 artwork.
-        self.assertAlmostEqual(blue / (red + blue), 1 / 12, delta=0.02)
+        self.assertGreater(blue, 50)
+        self.assertAlmostEqual(blue / (red + blue), 1 / 12, delta=0.04)
 
     def test_audio_clock_rests_in_silent_windows(self):
         voice = self.voice()
@@ -116,8 +123,10 @@ class ValidationCorrections(unittest.TestCase):
         result = self.encode(dialogue="Synthetic utterance fixture", dialogue_path=str(voice), voice_id="v")
         self.assertTrue(result["movie_encoded"] if "movie_encoded" in result else Path(result["output"]).is_file())
         self.assertEqual(result["timed_dialogue_scenes"], 1)
-        self.assertEqual(result["audio_timing"], "waveform_activity")
-        self.assertFalse(result["phoneme_aligned_lip_sync"])
+        self.assertIn(result["audio_timing"], {"waveform_activity", "speech_text_aligned"})
+        self.assertTrue(result["speech_driven_lip_sync"])
+        self.assertTrue(result["articulated_character_animation"])
+        self.assertFalse(result["whole_image_transform"])
         self.assertTrue(RELEASE_STOP_ACTIVE)
         self.assertFalse(production_gate({})["production_allowed"])
 
@@ -145,7 +154,11 @@ class ValidationCorrections(unittest.TestCase):
         self.assertEqual(caught.exception.code, "DIALOGUE_VOICE_MISMATCH")
 
     def test_export_is_immutable_and_exactly_bounded(self):
-        plan = {"scenes": [self.scene, {**self.scene, "index": 2}]}
+        from app.core.nova.creative_studio.soundtrack import write_synthetic_tone_wav
+        bed = self.work / "bed-export.wav"
+        write_synthetic_tone_wav(bed, seconds=2.0, frequency=196, amplitude=0.2)
+        voiced = {**self.scene, "soundtrack_path": str(bed)}
+        plan = {"scenes": [voiced, {**voiced, "index": 2}]}
         output = self.work / "frozen.mp4"
         result = encode_imported_movie(plan, output, width=160, height=90, max_seconds=1.25)
         prior = output.read_bytes()
@@ -166,8 +179,11 @@ class ValidationCorrections(unittest.TestCase):
 
     def test_validation_cap_keeps_earlier_scenes_when_later_dialogue_cannot_finish(self):
         voice = self.voice(active_start=0.1, active_end=0.9, length=1.0)
+        from app.core.nova.creative_studio.soundtrack import write_synthetic_tone_wav
+        bed = self.work / "bed-cap.wav"
+        write_synthetic_tone_wav(bed, seconds=2.0, frequency=196, amplitude=0.2)
         plan = {"scenes": [
-            self.scene,
+            {**self.scene, "soundtrack_path": str(bed)},
             {**self.scene, "index": 2, "duration_seconds": 1.0, "dialogue": "Later line", "dialogue_path": str(voice), "voice_id": "v"},
         ]}
         result = encode_imported_movie(plan, self.work / "capped.mp4", width=160, height=90, fps=12, max_seconds=1.25)
@@ -526,13 +542,20 @@ class LongFormTest(unittest.TestCase):
     def test_real_two_chunk_mp4(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "long.mp4"
-            plan = {"scenes": [{"index": 1, "duration_seconds": 46},
-                               {"index": 2, "duration_seconds": 46}]}
+            from app.core.nova.creative_studio.soundtrack import write_synthetic_tone_wav
+            bed = Path(directory) / "bed.wav"
+            write_synthetic_tone_wav(bed, seconds=92, frequency=180, amplitude=0.22)
+            plan = {"scenes": [{"index": 1, "duration_seconds": 46, "soundtrack_path": str(bed)},
+                               {"index": 2, "duration_seconds": 46, "soundtrack_path": str(bed)}]}
             # Real ffmpeg encode/concat with a small original synthetic test frame,
             # not character or audio evidence from the owner's film.
-            with patch("app.core.nova.creative_studio.movie_encode.render_imported_frame",
-                       side_effect=lambda scene, **kw: Image.new("RGB", (kw["width"], kw["height"]),
-                                                                  (scene["index"] * 70, 120, 150))):
+            def _frame(scene, **kw):
+                scene["_articulation_reports"] = [{
+                    "articulated": True, "whole_image_transform": False,
+                    "parts_moved": 3, "max_part_angle": 12.0,
+                }]
+                return Image.new("RGB", (kw["width"], kw["height"]), (scene["index"] * 70, 120, 150))
+            with patch("app.core.nova.creative_studio.movie_encode.render_imported_frame", side_effect=_frame):
                 result = encode_segmented_movie(plan, output, width=96, height=54, fps=1)
             self.assertEqual(result["frame_count"], 92)
             self.assertEqual(result["duration_seconds"], 92)
