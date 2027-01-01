@@ -455,6 +455,27 @@ def _cues_from_encoded(encoded: dict[str, Any], fallback: list[tuple[float, floa
     return parsed or fallback
 
 
+def _empty_cast_generated_lines(plan: dict[str, Any], lines: list[str]) -> bool:
+    """Storyboard filler invented because no cast was planned. Not authored dialogue."""
+    from app.core.nova.creative_studio.director_performance import attributed_story_lines, enough_story_lines
+
+    spoken = [str(line).strip() for line in lines if str(line).strip()]
+    if plan.get("characters") or not spoken:
+        return False
+    title = str(plan.get("title") or plan.get("prompt") or "Harbor Tide")
+    generated = set(enough_story_lines([], title=title, count=max(8, len(spoken) + 2)))
+    generated.update(attributed_story_lines([], title=title))
+    return all(line in generated for line in spoken)
+
+
+def _use_plan_speech(plan: dict[str, Any], lines: list[str], fallback_lines: list[str]) -> bool:
+    if not lines:
+        return False
+    if plan.get("characters") or not fallback_lines:
+        return True
+    return not _empty_cast_generated_lines(plan, lines)
+
+
 def _plan_preview_kwargs(session: dict[str, Any], *, seconds: float, fallback_lines: list[str], characters: list[dict[str, Any]]) -> dict[str, Any]:
     from app.core.nova.creative_studio.director_performance import scene_pause_map, scene_spoken_lines
 
@@ -462,18 +483,19 @@ def _plan_preview_kwargs(session: dict[str, Any], *, seconds: float, fallback_li
     scenes = list(plan.get("scenes") or [])
     dialogue = scene_spoken_lines(scenes)
     cues = plan.get("spoken_cues") or []
+    cue_lines = [str(row.get("text") or "") for row in cues if str(row.get("text") or "").strip()]
     kwargs: dict[str, Any] = {}
     if plan.get("shots"):
         kwargs["shot_plan"] = list(plan.get("shots") or [])
     pauses = scene_pause_map(scenes)
     if pauses:
         kwargs["reaction_pauses"] = pauses
-    if dialogue and (plan.get("characters") or not fallback_lines):
+    if _use_plan_speech(plan, dialogue, fallback_lines):
         kwargs["captions"] = _timed_captions(dialogue, seconds)
         kwargs["dialogue"] = dialogue
-    elif cues and (plan.get("characters") or not fallback_lines):
+    elif _use_plan_speech(plan, cue_lines, fallback_lines):
         kwargs["captions"] = [(float(row.get("start") or 0), float(row.get("end") or 0), str(row.get("text") or "")) for row in cues]
-        kwargs["dialogue"] = [str(row.get("text") or "") for row in cues if str(row.get("text") or "").strip()] or fallback_lines
+        kwargs["dialogue"] = cue_lines or fallback_lines
     return kwargs
 
 

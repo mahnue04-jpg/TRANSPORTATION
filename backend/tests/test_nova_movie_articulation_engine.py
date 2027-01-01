@@ -226,6 +226,94 @@ class ArticulationEngineTests(unittest.TestCase):
         ):
             self.assertFalse(session_has_imported_characters(character_session))
 
+    def test_opened_mouth_stays_with_the_posed_head(self):
+        image = Image.new("RGBA", (80, 140), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((22, 6, 58, 42), fill=(40, 90, 160, 255))
+        draw.rectangle((24, 40, 56, 88), fill=(40, 90, 160, 255))
+        draw.rectangle((8, 44, 24, 86), fill=(40, 90, 160, 255))
+        draw.rectangle((56, 44, 72, 86), fill=(40, 90, 160, 255))
+        draw.rectangle((26, 88, 38, 132), fill=(40, 90, 160, 255))
+        draw.rectangle((42, 88, 54, 132), fill=(40, 90, 160, 255))
+        draw.rectangle((34, 32, 46, 40), fill=(180, 20, 40, 255))
+        rest, _ = pose_character(image, gesture="walk", phase=1.2, speaking=True, viseme="rest")
+        opened, _ = pose_character(image, gesture="walk", phase=1.2, speaking=True, viseme="wide")
+        rest_mouth = [
+            (x, y)
+            for y in range(rest.height)
+            for x in range(rest.width)
+            if rest.getpixel((x, y))[0] > 140 and rest.getpixel((x, y))[1] < 60 and rest.getpixel((x, y))[3] > 20
+        ]
+        open_mouth = [
+            (x, y)
+            for y in range(opened.height)
+            for x in range(opened.width)
+            if opened.getpixel((x, y))[0] > 140 and opened.getpixel((x, y))[1] < 60 and opened.getpixel((x, y))[3] > 20
+        ]
+        self.assertTrue(rest_mouth and open_mouth)
+        rest_ys = [y for _x, y in rest_mouth]
+        open_ys = [y for _x, y in open_mouth]
+        # Opening the mouth shifts its center a little. A split onto the torso
+        # would leave part of the mouth behind while the head walks.
+        self.assertLess(abs((sum(open_ys) / len(open_ys)) - (sum(rest_ys) / len(rest_ys))), 12)
+        self.assertLess(max(open_ys) - min(open_ys), 16)
+        self.assertLess(max(open_ys), 58)
+
+    def test_later_dialogue_past_narration_is_spoken_locally(self):
+        from unittest.mock import patch
+
+        from app.core.nova.creative_studio.director_movie_bridge import build_director_movie_plan
+        from app.core.nova.creative_studio.movie_quality import wav_levels
+
+        character = _figure(self.work / "speaker.png", (40, 90, 160))
+        narration = _tone(self.work / "short-narration.wav", seconds=1.0)
+        session = {
+            "plan": {
+                "scenes": [
+                    {"index": 1, "dialogue": "We walk into the forest.", "duration_seconds": 1.0},
+                    {"index": 2, "dialogue": "The river is ahead.", "duration_seconds": 1.0},
+                    {"index": 3, "dialogue": "", "duration_seconds": 1.0},
+                ]
+            }
+        }
+        with patch(
+            "app.core.nova.creative_studio.director_library.imported_bundle",
+            return_value={"character": character, "narration": narration},
+        ):
+            plan = build_director_movie_plan(session, self.work / "bridge-audio")
+        later = Path(plan["scenes"][1]["dialogue_path"])
+        silent_bed = Path(plan["scenes"][2]["soundtrack_path"])
+        self.assertTrue(later.is_file())
+        self.assertGreater(wav_levels(later)["peak"], 400)
+        self.assertNotEqual(plan["scenes"][2]["soundtrack_path"], str(narration))
+        self.assertTrue(silent_bed.is_file())
+        self.assertGreater(wav_levels(silent_bed)["peak"], 400)
+
+    def test_authored_dialogue_survives_an_empty_plan_cast(self):
+        from app.core.nova.creative_studio.director_acceptance import _plan_preview_kwargs
+
+        preview = _plan_preview_kwargs(
+            {"plan": {"characters": [], "scenes": [{"index": 1, "dialogue": "Mira Quill: Spoken."}]}},
+            seconds=4.0,
+            fallback_lines=["stale fixture"],
+            characters=[{"name": "Mira Quill"}],
+        )
+        self.assertEqual(preview["dialogue"], ["Mira Quill: Spoken."])
+        generated = _plan_preview_kwargs(
+            {
+                "plan": {
+                    "characters": [],
+                    "title": "Harbor Tide Lesson",
+                    "scenes": [{"index": 1, "dialogue": "Wren Solace: We start with the harbor path."}],
+                    "spoken_cues": [{"start": 0, "end": 2, "text": "Wren Solace: We start with the harbor path."}],
+                }
+            },
+            seconds=4.0,
+            fallback_lines=["Mira Quill: Six buoys mark the harbor path."],
+            characters=[{"name": "Mira Quill"}],
+        )
+        self.assertNotIn("dialogue", generated)
+
     def test_cutout_keeps_original_opaque_coverage(self):
         art = _figure(self.work / "coverage.png", (40, 90, 160))
         sprite = Image.open(art).convert("RGBA")

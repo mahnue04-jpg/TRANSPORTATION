@@ -98,6 +98,40 @@ def _slice_audio(source: Path, dest: Path, start: float, seconds: float) -> Path
     return dest
 
 
+def _audible_slice(source: Path, dest: Path, start: float, seconds: float, narration_seconds: float) -> Path | None:
+    """Return a scene slice only when that clock window still contains speech."""
+    from app.core.nova.creative_studio.movie_quality import SILENCE_PEAK, SILENCE_RMS, wav_levels
+
+    if start >= max(0.0, narration_seconds) - 0.02:
+        return None
+    sliced = _slice_audio(source, dest, start, seconds)
+    levels = wav_levels(sliced)
+    if levels["duration_seconds"] < 0.05 or levels["peak"] < SILENCE_PEAK or levels["rms"] < SILENCE_RMS:
+        return None
+    return sliced
+
+
+def _local_dialogue_wav(text: str, dest: Path) -> Path:
+    """Speak a scene line with local espeak-ng. Do not attach a silent slice."""
+    import shutil
+
+    binary = shutil.which("espeak-ng") or shutil.which("espeak")
+    spoken = str(text or "").strip()
+    if not binary or not spoken:
+        raise MovieRenderError("DIALOGUE_AUDIO_REQUIRED", "Assign an actual dialogue recording to every speaking scene before validation.")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    spoken_run = subprocess.run(
+        [binary, "-w", str(dest), "-s", "145", "-v", "en-us", spoken[:1800]],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=40,
+    )
+    if spoken_run.returncode != 0 or not dest.is_file() or dest.stat().st_size < 44:
+        raise MovieRenderError("DIALOGUE_AUDIO_REQUIRED", "Local dialogue synthesis failed. Silent dialogue is rejected.")
+    return dest
+
+
 def build_director_movie_plan(session: dict[str, Any], work: Path | None = None) -> dict[str, Any]:
     from app.core.nova.creative_studio.director_library import imported_bundle
     from app.core.nova.creative_studio.director_media import write_score_wav
@@ -132,10 +166,30 @@ def build_director_movie_plan(session: dict[str, Any], work: Path | None = None)
             if dialogue and narration_seconds <= min(24.5, seconds + 0.05) and index == 1 and len(source) == 1:
                 dialogue_path = str(narration_path)
             elif dialogue:
-                sliced = _slice_audio(narration_path, work_dir / f"narration-scene-{index}.wav", cursor, seconds)
-                dialogue_path = str(sliced)
+                sliced = _audible_slice(
+                    narration_path,
+                    work_dir / f"narration-scene-{index}.wav",
+                    cursor,
+                    seconds,
+                    narration_seconds,
+                )
+                dialogue_path = str(sliced) if sliced is not None else str(
+                    _local_dialogue_wav(dialogue, work_dir / f"dialogue-scene-{index}.wav")
+                )
             elif not scene_soundtrack:
-                scene_soundtrack = str(narration_path)
+                sliced = _audible_slice(
+                    narration_path,
+                    work_dir / f"narration-bed-{index}.wav",
+                    cursor,
+                    seconds,
+                    narration_seconds,
+                )
+                if sliced is not None:
+                    scene_soundtrack = str(sliced)
+                else:
+                    score = work_dir / f"director-scene-score-{index}.wav"
+                    write_score_wav(score, seconds=max(2.0, seconds), mood="bright", genre="cinematic")
+                    scene_soundtrack = str(score)
         scenes.append(
             {
                 "index": int(scene.get("index") or index),

@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 # Fractions of the opaque bounding box: y0, y1, x0, x1.
 # Regions tile the box with no gaps and no overlap.
@@ -39,6 +39,25 @@ VISEME_OPEN = {
     "round": 0.70,
     "wide": 1.0,
 }
+
+
+def _union_box(
+    first: tuple[int, int, int, int],
+    second: tuple[int, int, int, int] | None,
+) -> tuple[int, int, int, int]:
+    if not second:
+        return first
+    return (
+        min(first[0], second[0]),
+        min(first[1], second[1]),
+        max(first[2], second[2]),
+        max(first[3], second[3]),
+    )
+
+
+def _face_edit_box(before: Image.Image, after: Image.Image) -> tuple[int, int, int, int] | None:
+    """Pixels changed by blink, viseme, or expression belong with the head."""
+    return ImageChops.difference(before, after).getbbox()
 
 
 def _opaque_bbox(sprite: Image.Image) -> tuple[int, int, int, int]:
@@ -242,8 +261,9 @@ def pose_character(
     face: dict[str, Any] | None = None,
 ) -> tuple[Image.Image, dict[str, Any]]:
     """Return an articulated pose built only from the original sprite pixels."""
+    original = sprite.convert("RGBA")
     source = apply_face(
-        sprite.convert("RGBA"),
+        original,
         viseme=viseme,
         blink=blink,
         expression=expression,
@@ -253,11 +273,17 @@ def pose_character(
     angles = _part_angles(str(gesture or "listen").strip().lower(), phase, speaking, facing, turn)
     canvas = Image.new("RGBA", source.size, (0, 0, 0, 0))
     claimed = Image.new("L", source.size, 0)
+    # Claim the head first so an opened mouth that crosses the neck stays on the head.
+    head_box = _union_box(_region_box(bbox, PART_REGIONS["head"]), _face_edit_box(original, source))
+    extracted: dict[str, tuple[Image.Image, tuple[int, int]]] = {
+        "head": _extract_part(source, head_box, claimed),
+    }
     order = ("left_leg", "right_leg", "torso", "left_arm", "right_arm", "head")
     moved = 0
     for name in order:
-        box = _region_box(bbox, PART_REGIONS[name])
-        piece, origin = _extract_part(source, box, claimed)
+        if name not in extracted:
+            extracted[name] = _extract_part(source, _region_box(bbox, PART_REGIONS[name]), claimed)
+        piece, origin = extracted[name]
         pivot_fx, pivot_fy = PART_PIVOTS[name]
         local_pivot = (int(pivot_fx * piece.width), int(pivot_fy * piece.height))
         angle = float(angles.get(name) or 0.0)
