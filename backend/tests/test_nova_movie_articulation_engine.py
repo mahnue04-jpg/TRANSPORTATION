@@ -314,6 +314,33 @@ class ArticulationEngineTests(unittest.TestCase):
         )
         self.assertNotIn("dialogue", generated)
 
+    def test_walk_and_explain_keep_arms_attached_to_the_torso(self):
+        image = Image.new("RGBA", (180, 280), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(image)
+        color = (46, 92, 140, 255)
+        draw.ellipse((50, 12, 130, 92), fill=color)
+        draw.rectangle((55, 88, 125, 175), fill=color)
+        draw.rectangle((18, 96, 55, 168), fill=color)
+        draw.rectangle((125, 96, 162, 168), fill=color)
+        draw.rectangle((60, 175, 85, 262), fill=color)
+        draw.rectangle((95, 175, 120, 262), fill=color)
+        for gesture, phase in (("walk", 0.6), ("explain", 1.0)):
+            posed, _report = pose_character(image, gesture=gesture, phase=phase, speaking=gesture == "explain", viseme="open")
+            alpha = posed.getchannel("A")
+            widest_gap = 0
+            for y in range(110, 160):
+                xs = [x for x in range(posed.width) if alpha.getpixel((x, y)) > 20]
+                if not xs:
+                    continue
+                gap = 0
+                for x in range(min(xs), max(xs)):
+                    if alpha.getpixel((x, y)) <= 20:
+                        gap += 1
+                        widest_gap = max(widest_gap, gap)
+                    else:
+                        gap = 0
+            self.assertLessEqual(widest_gap, 2, gesture)
+
     def test_cutout_keeps_original_opaque_coverage(self):
         art = _figure(self.work / "coverage.png", (40, 90, 160))
         sprite = Image.open(art).convert("RGBA")

@@ -67,6 +67,90 @@ def _opaque_bbox(sprite: Image.Image) -> tuple[int, int, int, int]:
     return (0, 0, sprite.width, sprite.height)
 
 
+def _clamp_box(sprite: Image.Image, box: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    left, top, right, bottom = box
+    left = max(0, min(left, sprite.width - 1))
+    top = max(0, min(top, sprite.height - 1))
+    right = max(left + 1, min(right, sprite.width))
+    bottom = max(top + 1, min(bottom, sprite.height))
+    return left, top, right, bottom
+
+
+def _row_span(sprite: Image.Image, y: int, left: int, right: int) -> tuple[int, int, int] | None:
+    alpha = sprite.getchannel("A")
+    xs = [x for x in range(left, right) if alpha.getpixel((x, y)) > 20]
+    if len(xs) < 4:
+        return None
+    return xs[-1] - xs[0] + 1, xs[0], xs[-1] + 1
+
+
+def _torso_span(sprite: Image.Image, bbox: tuple[int, int, int, int]) -> tuple[int, int]:
+    """Read the torso from the row just before the silhouette widens into the arms."""
+    left, top, right, bottom = bbox
+    height = max(1, bottom - top)
+    width = max(1, right - left)
+    rows = []
+    for y in range(top + int(0.32 * height), top + max(int(0.32 * height) + 1, int(0.58 * height))):
+        span = _row_span(sprite, y, left, right)
+        if span:
+            rows.append(span)
+    if not rows:
+        return left + int(0.32 * width), left + int(0.68 * width)
+    torso = rows[0]
+    for span in rows[1:]:
+        if span[0] > torso[0] + max(6, int(torso[0] * 0.18)):
+            break
+        if span[0] <= torso[0] + 2:
+            torso = span
+    if torso[0] >= int(width * 0.86):
+        return left + int(0.32 * width), left + int(0.68 * width)
+    return torso[1], torso[2]
+
+
+def _head_span(sprite: Image.Image, bbox: tuple[int, int, int, int], neck: int) -> tuple[int, int]:
+    """Head width comes from the face rows, so a head turn does not carry the arms."""
+    left, top, right, _bottom = bbox
+    spans = []
+    for y in range(top, max(top + 1, neck)):
+        span = _row_span(sprite, y, left, right)
+        if span:
+            spans.append(span)
+    if not spans:
+        return left, right
+    return min(span[1] for span in spans), max(span[2] for span in spans)
+
+
+def _part_boxes(sprite: Image.Image, bbox: tuple[int, int, int, int]) -> dict[str, tuple[int, int, int, int]]:
+    """Cut the figure at the detected torso so rotating arms do not carry body pixels."""
+    left, top, right, bottom = bbox
+    height = max(1, bottom - top)
+    neck = top + int(0.30 * height)
+    hip = top + int(0.62 * height)
+    torso_left, torso_right = _torso_span(sprite, bbox)
+    head_left, head_right = _head_span(sprite, bbox, neck)
+    overlap = max(4, int(0.12 * max(1, right - left)))
+    return {
+        "head": _clamp_box(sprite, (head_left, top, head_right, neck + overlap)),
+        "torso": _clamp_box(sprite, (torso_left, neck, torso_right, hip + overlap)),
+        "left_arm": _clamp_box(sprite, (left, neck, torso_left + overlap, hip)),
+        "right_arm": _clamp_box(sprite, (torso_right - overlap, neck, right, hip)),
+        "left_leg": _clamp_box(sprite, (left, hip - overlap, (left + right) // 2 + overlap, bottom)),
+        "right_leg": _clamp_box(sprite, ((left + right) // 2 - overlap, hip - overlap, right, bottom)),
+    }
+
+
+def _part_pivot(name: str, piece: Image.Image) -> tuple[int, int]:
+    if name == "left_arm":
+        return max(0, piece.width - 2), max(1, int(0.10 * piece.height))
+    if name == "right_arm":
+        return min(piece.width - 1, 1), max(1, int(0.10 * piece.height))
+    if name == "head":
+        return piece.width // 2, max(1, piece.height - 2)
+    if name in {"left_leg", "right_leg"}:
+        return piece.width // 2, max(1, int(0.06 * piece.height))
+    return piece.width // 2, max(1, int(0.12 * piece.height))
+
+
 def _region_box(bbox: tuple[int, int, int, int], region: tuple[float, float, float, float]) -> tuple[int, int, int, int]:
     left, top, right, bottom = bbox
     width = max(1, right - left)
@@ -273,19 +357,35 @@ def pose_character(
     angles = _part_angles(str(gesture or "listen").strip().lower(), phase, speaking, facing, turn)
     canvas = Image.new("RGBA", source.size, (0, 0, 0, 0))
     claimed = Image.new("L", source.size, 0)
-    # Claim the head first so an opened mouth that crosses the neck stays on the head.
-    head_box = _union_box(_region_box(bbox, PART_REGIONS["head"]), _face_edit_box(original, source))
-    extracted: dict[str, tuple[Image.Image, tuple[int, int]]] = {
-        "head": _extract_part(source, head_box, claimed),
-    }
-    order = ("left_leg", "right_leg", "torso", "left_arm", "right_arm", "head")
+    boxes = _part_boxes(source, bbox)
+    # Keep opened-mouth pixels on the head even when they cross the neck line.
+    boxes["head"] = _union_box(boxes["head"], _face_edit_box(original, source))
+    extracted: dict[str, tuple[Image.Image, tuple[int, int]]] = {}
+    # Copy joint pixels onto both neighbors so a rotated limb does not tear a hole.
+    for name in ("torso", "left_leg", "right_leg", "left_arm", "right_arm", "head"):
+        extracted[name] = _extract_part(source, boxes[name], None)
+        claimed.paste(255, boxes[name])
+    # Mouth pixels below the nominal head still travel with the head, not the torso.
+    face_box = _face_edit_box(original, source)
+    if face_box:
+        extracted["head"] = _extract_part(source, boxes["head"], None)
+        for name in ("torso", "left_arm", "right_arm"):
+            piece, origin = extracted[name]
+            cleared = piece.copy()
+            px = cleared.load()
+            for y in range(cleared.height):
+                for x in range(cleared.width):
+                    sx, sy = origin[0] + x, origin[1] + y
+                    if face_box[0] <= sx < face_box[2] and face_box[1] <= sy < face_box[3]:
+                        r, g, b, _a = px[x, y]
+                        px[x, y] = (r, g, b, 0)
+            extracted[name] = (cleared, origin)
+    # Torso covers the shoulders and hips so a swung limb stays attached.
+    order = ("left_leg", "right_leg", "left_arm", "right_arm", "torso", "head")
     moved = 0
     for name in order:
-        if name not in extracted:
-            extracted[name] = _extract_part(source, _region_box(bbox, PART_REGIONS[name]), claimed)
         piece, origin = extracted[name]
-        pivot_fx, pivot_fy = PART_PIVOTS[name]
-        local_pivot = (int(pivot_fx * piece.width), int(pivot_fy * piece.height))
+        local_pivot = _part_pivot(name, piece)
         angle = float(angles.get(name) or 0.0)
         if abs(angle) >= 0.05:
             moved += 1
@@ -294,7 +394,7 @@ def pose_character(
         dest_y = origin[1] + local_pivot[1] - pivot_in_piece[1]
         if name == "head":
             dest_x += int(4 * facing + 5 * turn)
-        if gesture == "walk" and name in {"left_leg", "right_leg", "torso", "head"}:
+        if gesture == "walk" and name in {"left_leg", "right_leg", "torso", "head", "left_arm", "right_arm"}:
             dest_y += int(2 * abs(math.sin(phase)))
         _paste(canvas, rotated, dest_x, dest_y)
     leftover = source.copy()
