@@ -74,7 +74,7 @@ def mux_audio(video, audio, scratch_root):
     try:
         _run("ffmpeg", ["-nostdin", "-n", "-i", video, "-i", audio,
                         "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
-                        "-c:a", "aac", "-movflags", "+faststart", output])
+                        "-af", "apad", "-shortest", "-c:a", "aac", "-movflags", "+faststart", output])
         probe = _run("ffprobe", ["-v", "error", "-show_streams",
                                 "-of", "json", output])
         kinds = {s["codec_type"] for s in json.loads(probe.stdout)["streams"]}
